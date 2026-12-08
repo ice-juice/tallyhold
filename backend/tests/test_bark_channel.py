@@ -81,7 +81,8 @@ def test_send_success_requires_http_and_json_code():
     assert result == {"ok": True}
     assert captured["url"] == "https://api.day.app/push"
     assert _KEY not in captured["url"]
-    assert captured["headers"]["User-agent"] == "AssetManager-Bark/1.0"
+    # 写死期望值而不引用常量：这是发到 Bark 服务端的报文内容，改动要显式可见。
+    assert captured["headers"]["User-agent"] == "TallyHold-Bark/1.0"
     assert "Mozilla" not in captured["headers"]["User-agent"]
     body = captured["body"]
     assert body["device_key"] == _KEY

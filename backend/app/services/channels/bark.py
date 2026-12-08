@@ -13,7 +13,7 @@ import urllib.request
 
 logger = logging.getLogger(__name__)
 
-_USER_AGENT = "AssetManager-Bark/1.0"
+_USER_AGENT = "TallyHold-Bark/1.0"
 _DEFAULT_URL = "https://api.day.app"
 _DEFAULT_GROUP = "billing"
 _TIMEOUT_SEC = 15
