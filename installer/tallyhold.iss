@@ -8,7 +8,7 @@
 ; Never install under Program Files.
 
 #define MyAppName "TallyHold"
-#define MyAppVersion "0.4.0"
+#define MyAppVersion "0.5.0"
 #define MyAppExeName "tallyhold.exe"
 #define SourceDir "..\dist\tallyhold"
 
