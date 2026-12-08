@@ -29,7 +29,7 @@ from backend.app.services.renewal import run_auto_renewals
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="本地资产管理", version="0.4.0")
+app = FastAPI(title="TallyHold", version="0.4.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],

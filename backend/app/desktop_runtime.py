@@ -14,7 +14,7 @@ from backend.app.config import HOST, PORT
 
 logger = logging.getLogger(__name__)
 
-APP_TITLE = "资产管理"
+APP_TITLE = "TallyHold"
 DEFAULT_APP = "backend.app.main:app"
 
 

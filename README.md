@@ -1,4 +1,4 @@
-# 本地资产管理
+# TallyHold
 
 *本机到期账本：服务器续费与信用卡订阅扣费，Telegram / 邮件 / Bark 提醒，数据只留本地。*
 
@@ -35,7 +35,7 @@ python desktop.py
 .\build-desktop.ps1
 ```
 
-产物在 `dist\资产管理\资产管理.exe`。脚本不会打包 `data\secrets.enc`、`.local.key`、`app.db`。首次运行在 exe 旁创建 `data\`。
+产物在 `dist\tallyhold\tallyhold.exe`。脚本不会打包 `data\secrets.enc`、`.local.key`、`app.db`。首次运行在 exe 旁创建 `data\`。
 
 ## 信用卡扣费管理
 

@@ -23,11 +23,11 @@ if (Test-Path "data\secrets.enc") {
 Write-Host "PyInstaller 打包（onedir，不含 data\secrets.enc / data\cards.enc / .local.key / app.db）..."
 python -m PyInstaller --noconfirm --clean desktop.spec
 
-$exe = Join-Path $PSScriptRoot "dist\资产管理\资产管理.exe"
+$exe = Join-Path $PSScriptRoot "dist\tallyhold\tallyhold.exe"
 if (Test-Path $exe) {
     Write-Host "完成：$exe"
     Write-Host "首次运行会在 exe 旁创建 data\（密钥与库文件留在本机，不要拷回仓库）。"
-    $dataLink = Join-Path $PSScriptRoot "dist\资产管理\data"
+    $dataLink = Join-Path $PSScriptRoot "dist\tallyhold\data"
     $dataTarget = Join-Path $PSScriptRoot "data"
     if ((Test-Path (Join-Path $dataTarget "app.db")) -and -not (Test-Path $dataLink)) {
         cmd /c mklink /J "$dataLink" "$dataTarget" | Out-Null

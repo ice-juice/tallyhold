@@ -1,4 +1,4 @@
-"""资产管理桌面入口：托盘 + pywebview 窗口 + 本机 uvicorn。"""
+"""TallyHold 桌面入口：托盘 + pywebview 窗口 + 本机 uvicorn。"""
 
 from __future__ import annotations
 
@@ -36,7 +36,7 @@ def owns_instance(handle: int | None, last_error: int) -> bool:
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="资产管理桌面模式")
+    parser = argparse.ArgumentParser(description="TallyHold 桌面模式")
     parser.add_argument("--server-only", action="store_true", help="只启动后端，不打开窗口和托盘")
     parser.add_argument("--host", default=HOST)
     parser.add_argument("--port", type=int, default=PORT)

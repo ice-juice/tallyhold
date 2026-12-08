@@ -221,7 +221,7 @@ def notify_test(payload: NotifyTestIn, session: Session = Depends(get_session)):
         chat_ids = parse_telegram_chat_ids(settings.notify_telegram_chat_id)
         if not chat_ids:
             raise HTTPException(400, "未配置 Telegram Chat ID")
-        title = "本地资产管理：Telegram 测试"
+        title = "TallyHold：Telegram 测试"
         body = "这是一条测试消息。若能看到，说明 Telegram 通知通道可用。"
         missing = missing_channel_secrets(channel)
         if missing:
@@ -258,7 +258,7 @@ def notify_test(payload: NotifyTestIn, session: Session = Depends(get_session)):
         if not to_addr:
             raise HTTPException(400, "未配置邮件收件人")
         dest = to_addr
-        title = "本地资产管理：邮件测试"
+        title = "TallyHold：邮件测试"
         body = "这是一条测试邮件。若能看到，说明邮件通知通道可用。"
     else:
         enabled = settings.notify_bark_enabled if payload.bark_enabled is None else payload.bark_enabled
@@ -268,7 +268,7 @@ def notify_test(payload: NotifyTestIn, session: Session = Depends(get_session)):
         from backend.app.services.channels.bark import config_problems, mask_device_keys
 
         dest = mask_device_keys(keys)
-        title = "资产管理：Bark 测试"
+        title = "TallyHold：Bark 测试"
         body = "这是一条测试消息。若能看到，说明 Bark 通知已提交（已交给 APNs，不代表手机一定已显示）。"
         missing = config_problems(device_keys=keys, server_url=server_url)
         if missing:

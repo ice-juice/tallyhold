@@ -41,7 +41,7 @@ const router = createRouter({
 });
 
 router.afterEach((to) => {
-  document.title = to.meta.title ? `${to.meta.title} · 本地资产管理` : "本地资产管理";
+  document.title = to.meta.title ? `${to.meta.title} · TallyHold` : "TallyHold";
 });
 
 export default router;

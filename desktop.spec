@@ -67,7 +67,7 @@ exe = EXE(
     a.scripts,
     [],
     exclude_binaries=True,
-    name="资产管理",
+    name="tallyhold",
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -84,5 +84,5 @@ coll = COLLECT(
     a.datas,
     strip=False,
     upx=False,
-    name="资产管理",
+    name="tallyhold",
 )

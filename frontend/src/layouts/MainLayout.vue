@@ -4,7 +4,7 @@
       <aside class="side">
         <div class="brand">
           <div class="brand-mark"></div>
-          <h1>资产管理</h1>
+          <h1>TallyHold</h1>
         </div>
 
         <div class="side-nav">
@@ -121,7 +121,7 @@ import { useRoute, useRouter } from "vue-router";
 const route = useRoute();
 const router = useRouter();
 const keyword = ref("");
-const title = computed(() => route.meta.title || "资产管理");
+const title = computed(() => route.meta.title || "TallyHold");
 
 function goSearch() {
   router.push({ path: "/assets", query: keyword.value ? { q: keyword.value } : {} });
