@@ -60,6 +60,15 @@ winget install --id JRSoftware.InnoSetup -e
 
 产物在 `dist\installer\tallyhold-setup-<版本>.exe`，脚本 `installer\tallyhold.iss`。
 
+### 改版本号
+
+Python 侧的唯一来源是 `backend/app/config.py` 的 `APP_VERSION`，`main.py` 和 `desktop.spec`（exe 的版本资源，右键属性能看到）都从它取。另外两处读不到 Python，要一起改：
+
+- `frontend/package.json` 和 `frontend/package-lock.json`（顶层与 `packages[""]` 两个字段）
+- `installer/tallyhold.iss` 的 `MyAppVersion`
+
+漏改会被 `backend/tests/test_version.py` 拦下来。
+
 - **按用户安装**，默认装到 `%LOCALAPPDATA%\Programs\TallyHold`，不需要管理员权限。程序要在 exe 旁写 `data\`，所以不要装到 `C:\Program Files\`。
 - 可选勾选：桌面图标、开机自启动。
 - 卸载**不会**删除 `{app}\data`，账本和通知密钥都留着。卸载会移除自启动注册表项，不管它是安装时勾的还是后来在设置页开的。

@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session
 
-from backend.app.config import FRONTEND_DIST
+from backend.app.config import APP_VERSION, FRONTEND_DIST
 from backend.app.db import engine, init_db
 from backend.app.routers import (
     accounts,
@@ -29,7 +29,7 @@ from backend.app.services.renewal import run_auto_renewals
 
 logger = logging.getLogger(__name__)
 
-app = FastAPI(title="TallyHold", version="0.5.0")
+app = FastAPI(title="TallyHold", version=APP_VERSION)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["http://127.0.0.1:5173", "http://localhost:5173"],

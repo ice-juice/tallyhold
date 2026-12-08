@@ -38,6 +38,9 @@ ALLOWED_ICON_EXT = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 MAX_RECEIPT_BYTES = 12 * 1024 * 1024
 MAX_ICON_BYTES = 2 * 1024 * 1024
 FRONTEND_DIST = Path(os.environ.get("ASSET_FRONTEND_DIST") or (bundle_root() / "frontend" / "dist"))
+# 版本号的唯一 Python 来源：main.py 和 desktop.spec 都从这里取。
+# package.json / tallyhold.iss 读不到 Python，由 test_version.py 锁住一致性。
+APP_VERSION = "0.5.0"
 HOST = "127.0.0.1"
 PORT = 8000
 DEFAULT_BASE_CURRENCY = "USD"
