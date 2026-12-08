@@ -33,7 +33,7 @@
         <el-form-item label="信用卡扣费通知">
           <el-switch v-model="form.notify_card_enabled" />
           <span class="muted" style="margin-left: 10px; font-size: 13px">
-            扣费前预提醒（余额够不够都发）与到期待确认提醒
+            扣费前预提醒与到期待确认。渠道在下方「信用卡」页，可复用资产通知，也可改用独立机器人 / Bark
           </span>
         </el-form-item>
         <el-form-item label="开机自启动">
@@ -299,6 +299,112 @@
           </el-form>
         </el-tab-pane>
 
+        <el-tab-pane label="信用卡" name="card">
+          <el-form label-width="180px" style="max-width: 720px">
+            <el-form-item label="复用资产 Telegram">
+              <el-switch v-model="form.card_telegram_reuse" />
+              <span class="muted" style="margin-left: 10px; font-size: 13px">
+                打开后，信用卡通知走资产 Telegram 的机器人和 Chat ID
+              </span>
+            </el-form-item>
+            <template v-if="!form.card_telegram_reuse">
+              <el-form-item label="信用卡 Chat ID">
+                <div class="chat-id-row">
+                  <el-input v-model="form.card_telegram_chat_id" placeholder="可填多个，用逗号或顿号分隔" />
+                  <el-button :loading="fetchingCardChats" @click="fetchCardChatIds">
+                    {{ fetchingCardChats ? "等待群内 /start…" : "获取 Chat ID" }}
+                  </el-button>
+                </div>
+              </el-form-item>
+              <div v-if="cardTelegramChats.length" class="chat-list">
+                <button
+                  v-for="chat in cardTelegramChats"
+                  :key="chat.id"
+                  type="button"
+                  class="chat-chip"
+                  :class="{ on: cardChatSelected(chat.id) }"
+                  @click="pickCardChat(chat)"
+                >
+                  <strong>{{ chat.title }}</strong>
+                  <span>{{ chat.type_label }} · {{ chat.id }}</span>
+                </button>
+              </div>
+              <el-form-item label="信用卡 Bot Token">
+                <el-input
+                  v-model="secrets.card_telegram_bot_token"
+                  type="password"
+                  show-password
+                  :placeholder="secretsStatus.card_telegram_bot_token_set ? '已保存，留空则不修改' : '信用卡专用，从 BotFather 获取'"
+                />
+              </el-form-item>
+              <el-form-item label="发送走代理">
+                <el-switch v-model="secrets.card_telegram_use_proxy" />
+              </el-form-item>
+              <el-form-item>
+                <el-button :loading="testing === 'card-telegram'" @click="testNotify('card-telegram')">
+                  测试信用卡 Telegram
+                </el-button>
+              </el-form-item>
+            </template>
+
+            <el-form-item label="复用资产邮件">
+              <el-switch v-model="form.card_email_reuse" />
+              <span class="muted" style="margin-left: 10px; font-size: 13px">
+                打开后发给资产邮件收件人。关闭后，信用卡通知不发邮件
+              </span>
+            </el-form-item>
+
+            <el-form-item label="复用资产 Bark">
+              <el-switch v-model="form.card_bark_reuse" />
+              <span class="muted" style="margin-left: 10px; font-size: 13px">
+                打开后，信用卡通知走资产 Bark 的服务器和设备
+              </span>
+            </el-form-item>
+            <template v-if="!form.card_bark_reuse">
+              <el-form-item label="信用卡 Bark 服务器">
+                <el-input v-model="secrets.card_bark_url" placeholder="https://api.day.app" />
+              </el-form-item>
+              <el-form-item label="信用卡设备 Key">
+                <div v-for="(row, index) in cardBarkKeys" :key="index" class="chat-id-row">
+                  <el-input
+                    v-model="row.key"
+                    type="password"
+                    show-password
+                    :placeholder="row.mask || '设备 Key'"
+                  />
+                  <el-button text type="danger" @click="removeCardBarkKey(index)">删除</el-button>
+                </div>
+                <el-button size="small" @click="cardBarkKeys.push({ key: '' })">添加设备</el-button>
+              </el-form-item>
+              <el-form-item label="标题前缀">
+                <el-input v-model="secrets.card_bark_title" placeholder="可空" />
+              </el-form-item>
+              <el-form-item label="分组">
+                <el-input v-model="secrets.card_bark_group" placeholder="billing" style="width: 240px" />
+              </el-form-item>
+              <el-form-item label="加密">
+                <el-switch v-model="secrets.card_bark_encrypt" />
+              </el-form-item>
+              <el-form-item v-if="secrets.card_bark_encrypt" label="加密密钥">
+                <el-input
+                  v-model="secrets.card_bark_encryption_key"
+                  type="password"
+                  show-password
+                  :placeholder="secretsStatus.card_bark_encryption_key_set ? '已保存，留空则不修改' : 'ASCII，长度与算法一致'"
+                />
+              </el-form-item>
+              <el-form-item label="发送走代理">
+                <el-switch v-model="secrets.card_bark_use_proxy" />
+              </el-form-item>
+              <el-form-item>
+                <el-button :loading="testing === 'card-bark'" @click="testNotify('card-bark')">
+                  测试信用卡 Bark
+                </el-button>
+              </el-form-item>
+            </template>
+          </el-form>
+        </el-tab-pane>
+
         <el-tab-pane label="网络代理" name="proxy">
           <el-form label-width="160px" style="max-width: 640px">
             <el-form-item label="启用代理">
@@ -345,16 +451,25 @@ import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { api } from "../api";
 
-const form = ref({});
+const form = ref({
+  card_telegram_reuse: true,
+  card_email_reuse: true,
+  card_bark_reuse: true,
+  card_telegram_chat_id: "",
+  notify_card_enabled: true,
+});
 const rateRows = ref([]);
 const testing = ref("");
 // 开机自启动的真相在注册表里，不跟 form 一起保存：开关即时写入。
 const autostart = ref({ supported: false, reason: "", enabled: false, stale: false, target: "" });
 const autostartBusy = ref(false);
 const fetchingChats = ref(false);
+const fetchingCardChats = ref(false);
 const telegramChats = ref([]);
+const cardTelegramChats = ref([]);
 const notifyTab = ref("telegram");
 const barkKeys = ref([{ key: "" }]);
+const cardBarkKeys = ref([{ key: "" }]);
 const barkSounds = [
   "alarm",
   "anticipate",
@@ -425,6 +540,14 @@ const secrets = reactive({
   bark_auth_user: "",
   bark_auth_password: "",
   bark_use_proxy: true,
+  card_telegram_bot_token: "",
+  card_telegram_use_proxy: true,
+  card_bark_url: "https://api.day.app",
+  card_bark_title: "",
+  card_bark_group: "billing",
+  card_bark_encrypt: false,
+  card_bark_encryption_key: "",
+  card_bark_use_proxy: true,
 });
 
 const telegramProxyHint = computed(() => {
@@ -445,6 +568,17 @@ const emailProxyHint = computed(() => {
   if (secrets.proxy_type !== "socks5") return "邮件只能走 SOCKS5，请到代理页改类型";
   return `经 SOCKS5 ${secrets.proxy_host}:${secrets.proxy_port || "7890"}`;
 });
+
+function cardBarkKeyPayload() {
+  return cardBarkKeys.value
+    .map((row) => (row.keep !== undefined && !row.key ? { keep: row.keep } : { key: row.key || "" }))
+    .filter((row) => row.keep !== undefined || row.key);
+}
+
+function removeCardBarkKey(index) {
+  cardBarkKeys.value.splice(index, 1);
+  if (!cardBarkKeys.value.length) cardBarkKeys.value.push({ key: "" });
+}
 
 function barkKeyPayload() {
   return barkKeys.value
@@ -523,6 +657,18 @@ async function load() {
   secrets.proxy_user = status.proxy_user || "";
   secrets.telegram_use_proxy = status.telegram_use_proxy !== false;
   secrets.email_use_proxy = !!status.email_use_proxy;
+  secrets.card_telegram_bot_token = "";
+  secrets.card_bark_encryption_key = "";
+  secrets.card_telegram_use_proxy = status.card_telegram_use_proxy !== false;
+  secrets.card_bark_url = status.card_bark_url || "https://api.day.app";
+  secrets.card_bark_title = status.card_bark_title || "";
+  secrets.card_bark_group = status.card_bark_group || "billing";
+  secrets.card_bark_encrypt = !!status.card_bark_encrypt;
+  secrets.card_bark_use_proxy = status.card_bark_use_proxy !== false;
+  const savedCardKeys = status.card_bark_device_keys || [];
+  cardBarkKeys.value = savedCardKeys.length
+    ? savedCardKeys.map((item) => ({ keep: item.index, mask: item.mask, key: "" }))
+    : [{ key: "" }];
 }
 
 async function save() {
@@ -554,11 +700,20 @@ async function save() {
     bark_auth_user: secrets.bark_auth_user,
     bark_use_proxy: secrets.bark_use_proxy ? "1" : "0",
     bark_device_keys: barkKeyPayload(),
+    card_telegram_use_proxy: secrets.card_telegram_use_proxy ? "1" : "0",
+    card_bark_url: secrets.card_bark_url,
+    card_bark_title: secrets.card_bark_title,
+    card_bark_group: secrets.card_bark_group,
+    card_bark_encrypt: secrets.card_bark_encrypt ? "1" : "0",
+    card_bark_use_proxy: secrets.card_bark_use_proxy ? "1" : "0",
+    card_bark_device_keys: cardBarkKeyPayload(),
   };
   if (secrets.telegram_bot_token) body.telegram_bot_token = secrets.telegram_bot_token;
+  if (secrets.card_telegram_bot_token) body.card_telegram_bot_token = secrets.card_telegram_bot_token;
   if (secrets.smtp_password) body.smtp_password = secrets.smtp_password;
   if (secrets.proxy_password) body.proxy_password = secrets.proxy_password;
   if (secrets.bark_encryption_key) body.bark_encryption_key = secrets.bark_encryption_key;
+  if (secrets.card_bark_encryption_key) body.card_bark_encryption_key = secrets.card_bark_encryption_key;
   if (secrets.bark_auth_password) body.bark_auth_password = secrets.bark_auth_password;
   await api.saveNotifySecrets(body);
   ElMessage.success("已保存设置与本机加密配置");
@@ -583,6 +738,27 @@ function chatSelected(id) {
 
 function setChatIds(ids) {
   form.value.notify_telegram_chat_id = ids.join(", ");
+}
+
+function cardChatSelected(id) {
+  return chatIdList(form.value.card_telegram_chat_id).includes(String(id));
+}
+
+function setCardChatIds(ids) {
+  form.value.card_telegram_chat_id = ids.join(", ");
+}
+
+function pickCardChat(chat) {
+  const id = String(chat.id);
+  const ids = chatIdList(form.value.card_telegram_chat_id);
+  const index = ids.indexOf(id);
+  if (index >= 0) {
+    ids.splice(index, 1);
+    setCardChatIds(ids);
+    return;
+  }
+  ids.push(id);
+  setCardChatIds(ids);
 }
 
 function pickChat(chat) {
@@ -637,6 +813,40 @@ async function fetchChatIds() {
   }
 }
 
+async function fetchCardChatIds() {
+  fetchingCardChats.value = true;
+  try {
+    if (secrets.card_telegram_bot_token) {
+      await api.saveNotifySecrets({ card_telegram_bot_token: secrets.card_telegram_bot_token });
+      secrets.card_telegram_bot_token = "";
+      secretsStatus.value.card_telegram_bot_token_set = true;
+    }
+    if (!secretsStatus.value.card_telegram_bot_token_set) {
+      ElMessage.warning("请先填写并保存信用卡 Bot Token");
+      return;
+    }
+    const ids = chatIdList(form.value.card_telegram_chat_id);
+    const typed = ids.length === 1 ? ids[0] : "";
+    const data = await api.telegramChats({
+      query: typed.startsWith("@") || /^-?\d+$/.test(typed) ? typed : "",
+      wait: true,
+      scope: "card",
+    });
+    const chats = data?.chats || [];
+    cardTelegramChats.value = chats;
+    if (!chats.length) {
+      ElMessage.warning(data?.hint || "还没有对话。请在群里发送 /start 后再获取");
+      return;
+    }
+    if (chats.length === 1 && !cardChatSelected(chats[0].id)) pickCardChat(chats[0]);
+    else ElMessage.success(`找到 ${chats.length} 个对话，点卡片可多选`);
+  } catch (e) {
+    ElMessage.error(notifyDetail(e.data, e.message || "获取 Chat ID 失败"));
+  } finally {
+    fetchingCardChats.value = false;
+  }
+}
+
 async function testNotify(channel) {
   testing.value = channel;
   try {
@@ -647,7 +857,12 @@ async function testNotify(channel) {
             bark_url: secrets.bark_url || "",
             bark_device_keys: barkKeyPayload(),
           }
-        : {};
+        : channel === "card-bark"
+          ? {
+              bark_url: secrets.card_bark_url || "",
+              bark_device_keys: cardBarkKeyPayload(),
+            }
+          : {};
     const data = await api.testNotify(channel, extra);
     ElMessage.success(notifyDetail(data, "测试发送成功"));
   } catch (e) {

@@ -49,6 +49,21 @@ SECRET_KEYS = (
     "bark_auth_user",
     "bark_auth_password",
     "bark_use_proxy",
+    "card_telegram_bot_token",
+    "card_telegram_use_proxy",
+    "card_bark_url",
+    "card_bark_device_key",
+    "card_bark_title",
+    "card_bark_group",
+    "card_bark_icon",
+    "card_bark_sound",
+    "card_bark_level",
+    "card_bark_encrypt",
+    "card_bark_cipher",
+    "card_bark_encryption_key",
+    "card_bark_auth_user",
+    "card_bark_auth_password",
+    "card_bark_use_proxy",
 )
 
 _KEEP_BLANK_KEYS = (
@@ -58,6 +73,10 @@ _KEEP_BLANK_KEYS = (
     "bark_device_key",
     "bark_encryption_key",
     "bark_auth_password",
+    "card_telegram_bot_token",
+    "card_bark_device_key",
+    "card_bark_encryption_key",
+    "card_bark_auth_password",
 )
 
 
@@ -304,11 +323,15 @@ def get_secret(key: str) -> str:
 def _scrub_secrets(status: dict[str, Any], item: dict[str, str]) -> dict[str, Any]:
     secrets = [
         (item.get("telegram_bot_token") or "").strip(),
+        (item.get("card_telegram_bot_token") or "").strip(),
         item.get("smtp_password") or "",
         (item.get("proxy_password") or "").strip(),
         *parse_bark_device_keys(item.get("bark_device_key") or ""),
+        *parse_bark_device_keys(item.get("card_bark_device_key") or ""),
         (item.get("bark_encryption_key") or "").strip(),
+        (item.get("card_bark_encryption_key") or "").strip(),
         item.get("bark_auth_password") or "",
+        item.get("card_bark_auth_password") or "",
     ]
     cleaned: dict[str, Any] = {}
     for name, value in status.items():
@@ -322,16 +345,42 @@ def _scrub_secrets(status: dict[str, Any], item: dict[str, str]) -> dict[str, An
     return cleaned
 
 
-def public_status(data: dict[str, str] | None = None) -> dict[str, Any]:
-    item = data if data is not None else load_secrets()
-    device_keys = parse_bark_device_keys(item.get("bark_device_key") or "")
-    bark_url = item.get("bark_url") or ""
+def _bark_public(item: dict[str, str], prefix: str) -> dict[str, Any]:
+    device_keys = parse_bark_device_keys(item.get(f"{prefix}bark_device_key") or "")
+    bark_url = item.get(f"{prefix}bark_url") or ""
     for key in device_keys:
         bark_url = normalize_bark_server(bark_url, key)
     if not device_keys:
         bark_url = normalize_bark_server(bark_url, "")
+    name = f"{prefix}bark"
+    return {
+        f"{name}_url": bark_url,
+        f"{name}_device_key_set": bool(device_keys),
+        f"{name}_device_keys": [
+            {"index": index, "mask": mask_bark_key(key)} for index, key in enumerate(device_keys)
+        ],
+        f"{name}_title": item.get(f"{prefix}bark_title") or "",
+        f"{name}_group": (item.get(f"{prefix}bark_group") or "").strip() or "billing",
+        f"{name}_icon": item.get(f"{prefix}bark_icon") or "",
+        f"{name}_sound": item.get(f"{prefix}bark_sound") or "",
+        f"{name}_level": (item.get(f"{prefix}bark_level") or "").strip() or "active",
+        f"{name}_encrypt": as_bool(item.get(f"{prefix}bark_encrypt") or ""),
+        f"{name}_cipher": (item.get(f"{prefix}bark_cipher") or "").strip() or "aes256-gcm",
+        f"{name}_encryption_key_set": bool((item.get(f"{prefix}bark_encryption_key") or "").strip()),
+        f"{name}_auth_user": item.get(f"{prefix}bark_auth_user") or "",
+        f"{name}_auth_password_set": bool((item.get(f"{prefix}bark_auth_password") or "").strip()),
+        f"{name}_use_proxy": as_bool(item.get(f"{prefix}bark_use_proxy") or "", default=True),
+    }
+
+
+def public_status(data: dict[str, str] | None = None) -> dict[str, Any]:
+    item = data if data is not None else load_secrets()
+    bark = _bark_public(item, "")
+    card_bark = _bark_public(item, "card_")
     return _scrub_secrets({
         "telegram_bot_token_set": bool(item.get("telegram_bot_token", "").strip()),
+        "card_telegram_bot_token_set": bool((item.get("card_telegram_bot_token") or "").strip()),
+        "card_telegram_use_proxy": as_bool(item.get("card_telegram_use_proxy") or "", default=True),
         "smtp_host": item.get("smtp_host") or "",
         "smtp_port": item.get("smtp_port") or "587",
         "smtp_user": item.get("smtp_user") or "",
@@ -345,20 +394,8 @@ def public_status(data: dict[str, str] | None = None) -> dict[str, Any]:
         "proxy_password_set": bool((item.get("proxy_password") or "").strip()),
         "telegram_use_proxy": as_bool(item.get("telegram_use_proxy") or "", default=True),
         "email_use_proxy": as_bool(item.get("email_use_proxy") or "", default=False),
-        "bark_url": bark_url,
-        "bark_device_key_set": bool(device_keys),
-        "bark_device_keys": [{"index": index, "mask": mask_bark_key(key)} for index, key in enumerate(device_keys)],
-        "bark_title": item.get("bark_title") or "",
-        "bark_group": (item.get("bark_group") or "").strip() or "billing",
-        "bark_icon": item.get("bark_icon") or "",
-        "bark_sound": item.get("bark_sound") or "",
-        "bark_level": (item.get("bark_level") or "").strip() or "active",
-        "bark_encrypt": as_bool(item.get("bark_encrypt") or ""),
-        "bark_cipher": (item.get("bark_cipher") or "").strip() or "aes256-gcm",
-        "bark_encryption_key_set": bool((item.get("bark_encryption_key") or "").strip()),
-        "bark_auth_user": item.get("bark_auth_user") or "",
-        "bark_auth_password_set": bool((item.get("bark_auth_password") or "").strip()),
-        "bark_use_proxy": as_bool(item.get("bark_use_proxy") or "", default=True),
+        **bark,
+        **card_bark,
         "stored": secrets_path().exists(),
     }, item)
 

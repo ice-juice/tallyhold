@@ -28,6 +28,10 @@ DEFAULTS = {
     "notify_bark_enabled": "false",
     "card_remind_days": str(DEFAULT_CARD_REMIND_DAYS),
     "notify_card_enabled": "true",
+    "card_telegram_reuse": "true",
+    "card_email_reuse": "true",
+    "card_bark_reuse": "true",
+    "card_telegram_chat_id": "",
 }
 
 
@@ -78,6 +82,10 @@ def read_settings(session: Session) -> SettingsOut:
         notify_bark_enabled=_get(session, "notify_bark_enabled", "false") == "true",
         card_remind_days=int(_get(session, "card_remind_days", str(DEFAULT_CARD_REMIND_DAYS))),
         notify_card_enabled=_get(session, "notify_card_enabled", "true") == "true",
+        card_telegram_reuse=_get(session, "card_telegram_reuse", "true") == "true",
+        card_email_reuse=_get(session, "card_email_reuse", "true") == "true",
+        card_bark_reuse=_get(session, "card_bark_reuse", "true") == "true",
+        card_telegram_chat_id=_get(session, "card_telegram_chat_id", ""),
     )
 
 
@@ -108,6 +116,14 @@ def write_settings(session: Session, payload: SettingsIn) -> SettingsOut:
     _set(session, "notify_bark_enabled", "true" if data.get("notify_bark_enabled") else "false")
     _set(session, "card_remind_days", str(max(int(data.get("card_remind_days") or 0), 0)))
     _set(session, "notify_card_enabled", "true" if data.get("notify_card_enabled") else "false")
+    _set(session, "card_telegram_reuse", "true" if data.get("card_telegram_reuse", True) else "false")
+    _set(session, "card_email_reuse", "true" if data.get("card_email_reuse", True) else "false")
+    _set(session, "card_bark_reuse", "true" if data.get("card_bark_reuse", True) else "false")
+    _set(
+        session,
+        "card_telegram_chat_id",
+        normalize_telegram_chat_ids(data.get("card_telegram_chat_id")),
+    )
     session.commit()
     return read_settings(session)
 

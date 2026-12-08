@@ -294,11 +294,23 @@ def _telegram_should_retry(result: dict[str, Any]) -> bool:
     return _RETRYABLE_TELEGRAM_RE.search(str(result.get("error") or "")) is not None
 
 
-def _invoke_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) -> dict[str, Any]:
+def _invoke_telegram(
+    chat_id: str,
+    text: str,
+    *,
+    parse_mode: str | None = None,
+    token: str | None = None,
+    proxy_channel: str = "telegram",
+) -> dict[str, Any]:
     try:
         from backend.app.services.channels.telegram import send_telegram
 
-        result = send_telegram(chat_id, text, parse_mode=parse_mode)
+        extra = {}
+        if token:
+            extra["token"] = token
+        if proxy_channel != "telegram":
+            extra["proxy_channel"] = proxy_channel
+        result = send_telegram(chat_id, text, parse_mode=parse_mode, **extra)
     except ImportError:
         return {"ok": False, "error": "Telegram 渠道模块尚未就绪"}
     except Exception as exc:
@@ -315,11 +327,24 @@ def _invoke_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) 
     return result
 
 
-def _call_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) -> dict[str, Any]:
+def _call_telegram(
+    chat_id: str,
+    text: str,
+    *,
+    parse_mode: str | None = None,
+    token: str | None = None,
+    proxy_channel: str = "telegram",
+) -> dict[str, Any]:
     """最多尝试 3 次（含首次）。只把最终结果交给通知日志，中间失败不落库。"""
     result: dict[str, Any] = {"ok": False, "error": "发送失败"}
     for attempt in range(1, _TELEGRAM_MAX_ATTEMPTS + 1):
-        result = _invoke_telegram(chat_id, text, parse_mode=parse_mode)
+        result = _invoke_telegram(
+            chat_id,
+            text,
+            parse_mode=parse_mode,
+            token=token,
+            proxy_channel=proxy_channel,
+        )
         if result.get("ok") or not _telegram_should_retry(result):
             return result
         if attempt >= _TELEGRAM_MAX_ATTEMPTS:
@@ -352,13 +377,21 @@ def _call_bark(
     group: str | None = None,
     device_keys: list[str] | None = None,
     server_url: str | None = None,
+    secret_prefix: str = "",
 ) -> dict[str, Any]:
     from backend.app.services.notify_log import sanitize_text
 
     try:
         from backend.app.services.channels.bark import send_bark
 
-        result = send_bark(title, body, group=group, device_keys=device_keys, server_url=server_url)
+        result = send_bark(
+            title,
+            body,
+            group=group,
+            device_keys=device_keys,
+            server_url=server_url,
+            secret_prefix=secret_prefix,
+        )
     except ImportError:
         return {"ok": False, "error": "Bark 渠道模块尚未就绪"}
     except Exception as exc:
@@ -421,10 +454,15 @@ def send_via_channel(
     group: str | None = None,
     bark_device_keys: list[str] | None = None,
     bark_server_url: str | None = None,
+    telegram_token: str | None = None,
+    proxy_channel: str = "telegram",
+    bark_secret_prefix: str = "",
 ) -> dict[str, Any]:
     text = body if parse_mode else ((f"{title}\n\n{body}".strip() if body else title))
     if channel == "telegram":
-        return _call_telegram(to, text, parse_mode=parse_mode)
+        return _call_telegram(
+            to, text, parse_mode=parse_mode, token=telegram_token, proxy_channel=proxy_channel
+        )
     if channel == "bark":
         return _call_bark(
             title,
@@ -432,6 +470,7 @@ def send_via_channel(
             group=group,
             device_keys=bark_device_keys,
             server_url=bark_server_url,
+            secret_prefix=bark_secret_prefix,
         )
     return _call_email(to, title, body or title, html=html)
 
@@ -447,11 +486,26 @@ def dispatch(
     html: str | None = None,
     parse_mode: str | None = None,
     force: bool = False,
+    audience: str = "asset",
 ) -> dict[str, Any]:
-    """按 Settings 开关向已启用渠道发送一条通知。force 时忽略当日去重。"""
+    """按 Settings 开关向已启用渠道发送一条通知。force 时忽略当日去重。
+
+    audience=asset 只走服务器资产渠道。audience=card 按信用卡的复用开关选择渠道。
+    """
     today = today or date.today()
     if target and not force and _already_sent(kind, target, today):
         return {"ok": True, "skipped": True, "reason": "already_sent"}
+    if audience == "card":
+        return _dispatch_card(
+            session,
+            kind=kind,
+            title=title,
+            body=body,
+            target=target,
+            today=today,
+            html=html,
+            parse_mode=parse_mode,
+        )
 
     settings = read_settings(session)
     text = body if parse_mode else ((f"{title}\n\n{body}".strip() if body else title))
@@ -511,6 +565,113 @@ def dispatch(
     if succeeded and target:
         _mark_sent(kind, target, today)
     return {"ok": succeeded, "kind": kind, "channels": channels}
+
+
+def _finish_channels(
+    session: Session,
+    *,
+    kind: str,
+    target: str | None,
+    today: date,
+    channels: dict[str, Any],
+) -> dict[str, Any]:
+    if not channels:
+        return {"ok": True, "skipped": True, "reason": "no_channel", "kind": kind}
+    succeeded = any(isinstance(item, dict) and item.get("ok") for item in channels.values())
+    if succeeded and target:
+        _mark_sent(kind, target, today)
+    return {"ok": succeeded, "kind": kind, "channels": channels}
+
+
+def _dispatch_card(
+    session: Session,
+    *,
+    kind: str,
+    title: str,
+    body: str,
+    target: str | None,
+    today: date,
+    html: str | None,
+    parse_mode: str | None,
+) -> dict[str, Any]:
+    """信用卡通知。复用开关打开时走资产渠道；关掉后 Telegram / Bark 用信用卡自己的配置，邮件则不发。"""
+    from backend.app.services.channels.bark import mask_device_keys
+    from backend.app.services.channels.telegram import parse_telegram_chat_ids
+    from backend.app.services.local_secrets import get_secret, parse_bark_device_keys
+
+    settings = read_settings(session)
+    text = body if parse_mode else ((f"{title}\n\n{body}".strip() if body else title))
+    channels: dict[str, Any] = {}
+
+    if settings.card_telegram_reuse:
+        chat_ids = (
+            parse_telegram_chat_ids(settings.notify_telegram_chat_id)
+            if settings.notify_telegram_enabled
+            else []
+        )
+        token = None
+        proxy_channel = "telegram"
+    else:
+        chat_ids = parse_telegram_chat_ids(settings.card_telegram_chat_id)
+        token = (get_secret("card_telegram_bot_token") or "").strip()
+        proxy_channel = "card_telegram"
+        if not token:
+            chat_ids = []
+    if chat_ids:
+        per_chat: list[tuple[str, dict[str, Any]]] = []
+        for dest in chat_ids:
+            result = _call_telegram(
+                dest, text, parse_mode=parse_mode, token=token, proxy_channel=proxy_channel
+            )
+            _record_channel_log(
+                session,
+                kind=kind,
+                channel="telegram",
+                title=title,
+                body=body,
+                dest=dest,
+                result=result,
+            )
+            per_chat.append((dest, result))
+        channels["telegram"] = _combine_telegram_results(per_chat)
+
+    if settings.card_email_reuse and settings.notify_email_enabled and (settings.notify_email_to or "").strip():
+        dest = settings.notify_email_to.strip()
+        channels["email"] = _call_email(dest, title, body or title, html=html)
+        _record_channel_log(
+            session,
+            kind=kind,
+            channel="email",
+            title=title,
+            body=body,
+            dest=dest,
+            result=channels["email"],
+        )
+
+    if settings.card_bark_reuse:
+        bark_keys = (
+            parse_bark_device_keys(get_secret("bark_device_key") or "")
+            if settings.notify_bark_enabled
+            else []
+        )
+        secret_prefix = ""
+    else:
+        bark_keys = parse_bark_device_keys(get_secret("card_bark_device_key") or "")
+        secret_prefix = "card_"
+    if bark_keys:
+        bark_body = (body or "").strip() or title
+        channels["bark"] = _call_bark(title, bark_body, secret_prefix=secret_prefix)
+        _record_channel_log(
+            session,
+            kind=kind,
+            channel="bark",
+            title=title,
+            body=body,
+            dest=mask_device_keys(bark_keys),
+            result=channels["bark"],
+        )
+
+    return _finish_channels(session, kind=kind, target=target, today=today, channels=channels)
 
 
 def notify_upcoming(session: Session, today: date | None = None) -> list[dict[str, Any]]:

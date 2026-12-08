@@ -39,8 +39,11 @@
       <el-form-item label="币种">
         <el-input v-model="form.currency" style="width: 120px" />
       </el-form-item>
-      <el-form-item v-if="!form.id" label="当前余额">
+      <el-form-item v-if="!form.id && !followsAccount" label="当前余额">
         <el-input-number v-model="form.balance" :precision="2" :step="10" style="width: 180px" />
+      </el-form-item>
+      <el-form-item v-else-if="!form.id && followsAccount" label="余额">
+        <span class="muted">跟随所属账户，不在这张卡上记余额。</span>
       </el-form-item>
       <el-form-item label="提前提醒">
         <el-input-number v-model="form.remind_days" :min="0" :max="365" style="width: 140px" />
@@ -69,12 +72,12 @@
 </template>
 
 <script setup>
-import { reactive, ref } from "vue";
+import { computed, reactive, ref } from "vue";
 import { ElMessage } from "element-plus";
 import { api } from "../api";
 import { cardBrandOptions } from "../labels";
 
-defineProps({ accounts: { type: Array, default: () => [] } });
+const props = defineProps({ accounts: { type: Array, default: () => [] } });
 const emit = defineEmits(["saved"]);
 
 const visible = ref(false);
@@ -93,6 +96,10 @@ const form = reactive({
   notes: "",
   pan_stored: false,
 });
+
+const followsAccount = computed(
+  () => props.accounts.find((item) => item.id === form.card_account_id)?.balance_mode === "account"
+);
 
 function open(row, accountId) {
   form.id = row?.id || null;

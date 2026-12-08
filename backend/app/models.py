@@ -195,12 +195,20 @@ class NotifyLog(SQLModel, table=True):
 
 
 class CardAccount(SQLModel, table=True):
-    """持卡账户：一个账户下可挂多张信用卡。"""
+    """持卡账户：一个账户下可挂多张信用卡。
+
+    balance_mode=account 时，余额记在账户上，名下卡的待扣一起和这笔比较。
+    balance_mode=card 时，每张卡各自记余额，账户余额不参与判断。
+    """
 
     id: Optional[int] = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True, max_length=200)
     issuer: Optional[str] = Field(default=None, max_length=200)
     holder: Optional[str] = Field(default=None, max_length=200)
+    balance_mode: str = Field(default="card", max_length=16)
+    currency: str = Field(default="USD", max_length=8)
+    balance: Decimal = Field(default=Decimal("0"), sa_column=Column(Numeric(18, 4), nullable=False))
+    balance_updated_at: Optional[datetime] = None
     notes: Optional[str] = None
     created_at: datetime = Field(default_factory=_now)
     updated_at: datetime = Field(default_factory=_now)

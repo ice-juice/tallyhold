@@ -47,15 +47,13 @@
           <template #default="{ row }">{{ row.currency }} {{ money(row.amount) }}</template>
         </el-table-column>
         <el-table-column prop="billing_cycle_label" label="周期" width="80" />
-        <el-table-column label="下次扣费" min-width="150">
+        <el-table-column label="下次扣费" min-width="188">
           <template #default="{ row }">
-            <template v-if="row.status === 'cancelled'">
-              <span class="muted">已取消 {{ row.cancelled_at }}</span>
-            </template>
-            <template v-else>
+            <span v-if="row.status === 'cancelled'" class="due-line muted">已取消 {{ row.cancelled_at }}</span>
+            <span v-else class="due-line">
               <span :class="dueClass(row)">{{ row.next_charge }}</span>
-              <span class="muted" style="margin-left: 6px; font-size: 12px">{{ dueText(row) }}</span>
-            </template>
+              <span class="muted">{{ dueText(row) }}</span>
+            </span>
           </template>
         </el-table-column>
         <el-table-column label="提前提醒" width="110">
@@ -71,29 +69,31 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="290" fixed="right">
+        <el-table-column label="操作" width="280" class-name="col-ops">
           <template #default="{ row }">
-            <el-button size="small" text @click="subDialog.open(row)">编辑</el-button>
-            <el-button v-if="row.status === 'active'" size="small" text @click="pause(row)">暂停</el-button>
-            <el-button v-else size="small" text @click="resume(row)">恢复</el-button>
-            <el-button
-              v-if="row.status !== 'cancelled'"
-              size="small"
-              text
-              type="warning"
-              @click="cancelDialog.open(row)"
-            >
-              取消订阅
-            </el-button>
-            <el-popconfirm
-              :title="`删除 ${row.name}？待扣计划会删除，已确认的历史会保留。`"
-              width="260"
-              @confirm="remove(row)"
-            >
-              <template #reference>
-                <el-button size="small" text type="danger">删除</el-button>
-              </template>
-            </el-popconfirm>
+            <div class="row-actions">
+              <el-button size="small" text @click="subDialog.open(row)">编辑</el-button>
+              <el-button v-if="row.status === 'active'" size="small" text @click="pause(row)">暂停</el-button>
+              <el-button v-else size="small" text @click="resume(row)">恢复</el-button>
+              <el-button
+                v-if="row.status !== 'cancelled'"
+                size="small"
+                text
+                type="warning"
+                @click="cancelDialog.open(row)"
+              >
+                取消订阅
+              </el-button>
+              <el-popconfirm
+                :title="`删除 ${row.name}？待扣计划会删除，已确认的历史会保留。`"
+                width="260"
+                @confirm="remove(row)"
+              >
+                <template #reference>
+                  <el-button size="small" text type="danger">删除</el-button>
+                </template>
+              </el-popconfirm>
+            </div>
           </template>
         </el-table-column>
       </TableFill>
@@ -197,3 +197,19 @@ async function remove(row) {
 
 usePageLoad(load);
 </script>
+
+<style scoped>
+.due-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.row-actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+</style>

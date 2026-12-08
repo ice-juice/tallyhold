@@ -28,6 +28,7 @@ from backend.app.services.cards import (
     create_card_account,
     delete_card,
     delete_card_account,
+    set_account_balance,
     set_card_balance,
     update_card,
     update_card_account,
@@ -75,6 +76,14 @@ def put_card_account(
     return card_account_out(session, update_card_account(session, item, payload))
 
 
+@router.put("/card-accounts/{item_id}/balance")
+def put_account_balance(
+    item_id: int, payload: CardBalanceIn, session: Session = Depends(get_session)
+):
+    item = _get_account(session, item_id)
+    return card_account_out(session, set_account_balance(session, item, payload.balance))
+
+
 @router.delete("/card-accounts/{item_id}")
 def remove_card_account(item_id: int, session: Session = Depends(get_session)):
     delete_card_account(session, _get_account(session, item_id))
@@ -108,20 +117,30 @@ def cards_upcoming(session: Session = Depends(get_session)):
     cards = session.exec(select(CreditCard).where(CreditCard.status == "active")).all()
     rows = []
     total_due = 0
-    short_count = 0
+    short_keys: set[tuple] = set()
     for card in sorted(cards, key=lambda c: (c.card_account_id, (c.name or "").lower())):
         window = card_due_window(session, card, today=today, settings=settings)
         if window["balance_state"] == "short":
-            short_count += 1
+            if window["balance_mode"] == "account":
+                short_keys.add(("account", card.card_account_id))
+            else:
+                short_keys.add(("card", card.id))
         total_due += float(window["due"])
+        account = session.get(CardAccount, card.card_account_id)
         rows.append(
             {
                 "card_id": card.id,
+                "card_account_id": card.card_account_id,
+                "card_account_name": account.name if account else None,
                 "display_name": card_display(card),
                 "currency": card.currency,
+                "balance_mode": window["balance_mode"],
+                "balance_currency": window["balance_currency"],
                 "days": window["days"],
                 "due_total": window["due"],
                 "due_count": window["count"],
+                "account_due_total": window["account_due"],
+                "account_due_days": window["account_due_days"],
                 "balance": window["balance"],
                 "balance_state": window["balance_state"],
                 "gap": window["gap"],
@@ -137,7 +156,7 @@ def cards_upcoming(session: Session = Depends(get_session)):
                 ],
             }
         )
-    return {"cards": rows, "short_count": short_count, "card_count": len(rows)}
+    return {"cards": rows, "short_count": len(short_keys), "card_count": len(rows)}
 
 
 @router.post("/cards/scan")

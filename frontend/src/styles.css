@@ -718,6 +718,26 @@ body,
   white-space: nowrap;
 }
 
+/* 固定列默认继承透明行背景，横向滚动时下一列文字会透出来叠在按钮上。 */
+.el-table .el-table__header-wrapper tr th.el-table-fixed-column--left,
+.el-table .el-table__header-wrapper tr th.el-table-fixed-column--right,
+.el-table .el-table__body-wrapper tr td.el-table-fixed-column--left,
+.el-table .el-table__body-wrapper tr td.el-table-fixed-column--right,
+.el-table .el-table__footer-wrapper tr td.el-table-fixed-column--left,
+.el-table .el-table__footer-wrapper tr td.el-table-fixed-column--right {
+  background: #fff;
+}
+
+.el-table .el-table__header-wrapper tr th.el-table-fixed-column--left,
+.el-table .el-table__header-wrapper tr th.el-table-fixed-column--right {
+  background: var(--el-table-header-bg-color);
+}
+
+.el-table .el-table__body-wrapper tr.hover-row > td.el-table-fixed-column--left,
+.el-table .el-table__body-wrapper tr.hover-row > td.el-table-fixed-column--right {
+  background: var(--el-table-row-hover-bg-color);
+}
+
 .el-dialog,
 .el-message-box {
   border-radius: 18px !important;

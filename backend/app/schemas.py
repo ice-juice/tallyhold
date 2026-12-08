@@ -300,6 +300,10 @@ class SettingsOut(BaseModel):
     notify_bark_enabled: bool = False
     card_remind_days: int = 7
     notify_card_enabled: bool = True
+    card_telegram_reuse: bool = True
+    card_email_reuse: bool = True
+    card_bark_reuse: bool = True
+    card_telegram_chat_id: str = ""
 
 
 class SettingsIn(BaseModel):
@@ -314,6 +318,10 @@ class SettingsIn(BaseModel):
     notify_bark_enabled: Optional[bool] = None
     card_remind_days: Optional[int] = None
     notify_card_enabled: Optional[bool] = None
+    card_telegram_reuse: Optional[bool] = None
+    card_email_reuse: Optional[bool] = None
+    card_bark_reuse: Optional[bool] = None
+    card_telegram_chat_id: Optional[str] = None
 
 
 # 开机自启动是系统状态而非业务设置，所以不并进 SettingsIn/Out。
@@ -325,6 +333,8 @@ class CardAccountIn(BaseModel):
     name: str
     issuer: Optional[str] = None
     holder: Optional[str] = None
+    balance_mode: str = "card"
+    currency: str = "USD"
     notes: Optional[str] = None
 
 
@@ -332,6 +342,8 @@ class CardAccountUpdate(BaseModel):
     name: Optional[str] = None
     issuer: Optional[str] = None
     holder: Optional[str] = None
+    balance_mode: Optional[str] = None
+    currency: Optional[str] = None
     notes: Optional[str] = None
 
 
@@ -340,6 +352,15 @@ class CardAccountOut(BaseModel):
     name: str
     issuer: Optional[str] = None
     holder: Optional[str] = None
+    balance_mode: str = "card"
+    currency: str = "USD"
+    balance: Decimal = Decimal("0")
+    balance_updated_at: Optional[datetime] = None
+    due_total: Decimal = Decimal("0")
+    due_count: int = 0
+    due_days: int = 0
+    balance_state: str = "card"
+    gap: Decimal = Decimal("0")
     notes: Optional[str] = None
     card_count: int = 0
     created_at: datetime
@@ -383,8 +404,12 @@ class CardOut(BaseModel):
     pan_stored: bool = False
     masked_number: Optional[str] = None
     currency: str
+    balance_mode: str = "card"
+    balance_currency: str = "USD"
     balance: Decimal
     balance_updated_at: Optional[datetime] = None
+    account_due_total: Decimal = Decimal("0")
+    account_due_days: int = 0
     remind_days: Optional[int] = None
     effective_remind_days: int = 7
     status: str

@@ -128,18 +128,18 @@
           <div class="v">{{ cardSummary.dueTotal }}</div>
         </div>
         <div>
-          <div class="k">余额不足卡</div>
+          <div class="k">余额不足</div>
           <div class="v" :class="cardSummary.shortCount ? 'danger' : 'ok'">
-            {{ cardSummary.shortCount }} / {{ cardSummary.cardCount }} 张
+            {{ cardSummary.shortCount }}
           </div>
         </div>
         <div style="align-self: center; margin-left: auto">
           <el-button size="small" type="primary" plain @click="$router.push('/cards')">去处理</el-button>
         </div>
       </div>
-      <div v-for="row in cardShortList" :key="row.card_id" class="card-short-row">
-        <span class="name">{{ row.display_name }}</span>
-        <span class="muted">未来 {{ row.days }} 天应扣 {{ row.currency }} {{ row.due_total }}</span>
+      <div v-for="row in cardShortList" :key="row.key" class="card-short-row">
+        <span class="name">{{ row.name }}</span>
+        <span class="muted">未来 {{ row.days }} 天应扣 {{ row.currency }} {{ row.due }}</span>
         <span class="danger">缺口 {{ row.currency }} {{ row.gap }}</span>
       </div>
     </div>
@@ -177,9 +177,36 @@ const cardSummary = computed(() => {
   };
 });
 
-const cardShortList = computed(() =>
-  (cardsUpcoming.value.cards || []).filter((r) => r.balance_state === "short")
-);
+const cardShortList = computed(() => {
+  const seen = new Set();
+  const list = [];
+  for (const row of cardsUpcoming.value.cards || []) {
+    if (row.balance_state !== "short") continue;
+    if (row.balance_mode === "account") {
+      const key = `account:${row.card_account_id}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      list.push({
+        key,
+        name: `${row.card_account_name || "持卡账户"} · 账户余额`,
+        days: row.account_due_days || row.days,
+        currency: row.balance_currency || row.currency,
+        due: row.account_due_total,
+        gap: row.gap,
+      });
+      continue;
+    }
+    list.push({
+      key: `card:${row.card_id}`,
+      name: row.display_name,
+      days: row.days,
+      currency: row.currency,
+      due: row.due_total,
+      gap: row.gap,
+    });
+  }
+  return list;
+});
 
 const cardAttention = computed(
   () => cardSummary.value.pending > 0 || cardSummary.value.shortCount > 0

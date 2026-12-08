@@ -55,6 +55,22 @@ class NotifySecretsIn(BaseModel):
     bark_auth_user: str | None = None
     bark_auth_password: str | None = None
     bark_use_proxy: str | bool | None = None
+    card_telegram_bot_token: str | None = None
+    card_telegram_use_proxy: str | bool | None = None
+    card_bark_url: str | None = None
+    card_bark_device_key: str | None = None
+    card_bark_device_keys: list[BarkDeviceKeyIn] | None = None
+    card_bark_title: str | None = None
+    card_bark_group: str | None = None
+    card_bark_icon: str | None = None
+    card_bark_sound: str | None = None
+    card_bark_level: str | None = None
+    card_bark_encrypt: str | bool | None = None
+    card_bark_cipher: str | None = None
+    card_bark_encryption_key: str | None = None
+    card_bark_auth_user: str | None = None
+    card_bark_auth_password: str | None = None
+    card_bark_use_proxy: str | bool | None = None
 
 
 @router.get("/secrets")
@@ -82,14 +98,11 @@ def resend_renewals(
     )
 
 
-def _apply_bark_device_keys(updates: dict) -> set[str]:
-    if "bark_device_keys" not in updates:
-        return set()
-    raw = updates.pop("bark_device_keys") or []
-    current = parse_bark_device_keys(get_secret("bark_device_key") or "")
+def _collect_device_keys(raw, stored_name: str) -> list[str]:
+    current = parse_bark_device_keys(get_secret(stored_name) or "")
     keys: list[str] = []
     seen: set[str] = set()
-    for item in raw:
+    for item in raw or []:
         if not isinstance(item, dict):
             continue
         if item.get("keep") is not None:
@@ -103,23 +116,41 @@ def _apply_bark_device_keys(updates: dict) -> set[str]:
                 continue
             seen.add(key)
             keys.append(key)
-    updates["bark_device_key"] = "\n".join(keys)
-    return {"bark_device_key"}
+    return keys
 
 
-def _strip_key_from_bark_url(updates: dict) -> None:
-    if "bark_url" not in updates and "bark_device_key" not in updates:
+def _apply_bark_device_keys(updates: dict) -> set[str]:
+    force: set[str] = set()
+    for incoming, stored in (
+        ("bark_device_keys", "bark_device_key"),
+        ("card_bark_device_keys", "card_bark_device_key"),
+    ):
+        if incoming not in updates:
+            continue
+        raw = updates.pop(incoming) or []
+        updates[stored] = "\n".join(_collect_device_keys(raw, stored))
+        force.add(stored)
+    return force
+
+
+def _strip_one_bark_url(updates: dict, url_key: str, stored_key: str) -> None:
+    if url_key not in updates and stored_key not in updates:
         return
-    keys = parse_bark_device_keys(str(updates.get("bark_device_key") or ""))
-    keys.extend(parse_bark_device_keys(get_secret("bark_device_key") or ""))
-    url = updates["bark_url"] if "bark_url" in updates else get_secret("bark_url")
+    keys = parse_bark_device_keys(str(updates.get(stored_key) or ""))
+    keys.extend(parse_bark_device_keys(get_secret(stored_key) or ""))
+    url = updates[url_key] if url_key in updates else get_secret(url_key)
     normalized = "" if url is None else str(url)
     if keys:
         for key in keys:
             normalized = normalize_bark_server(normalized, key)
     else:
         normalized = normalize_bark_server(normalized, "")
-    updates["bark_url"] = normalized
+    updates[url_key] = normalized
+
+
+def _strip_key_from_bark_url(updates: dict) -> None:
+    _strip_one_bark_url(updates, "bark_url", "bark_device_key")
+    _strip_one_bark_url(updates, "card_bark_url", "card_bark_device_key")
 
 
 @router.put("/secrets")
@@ -131,9 +162,11 @@ def put_secrets(payload: NotifySecretsIn):
     return public_status()
 
 
-def _resolve_bark_test_keys(items: list[BarkDeviceKeyIn]) -> list[str]:
+def _resolve_bark_test_keys(
+    items: list[BarkDeviceKeyIn], stored_name: str = "bark_device_key"
+) -> list[str]:
     """按测试表单解析设备 Key。掩码行用 keep 下标取已保存的真实 Key，不写回配置。"""
-    current = parse_bark_device_keys(get_secret("bark_device_key") or "")
+    current = parse_bark_device_keys(get_secret(stored_name) or "")
     keys: list[str] = []
     seen: set[str] = set()
     for item in items:
@@ -182,23 +215,37 @@ def _bark_test_target(payload: NotifyTestIn) -> tuple[list[str], str]:
 
 def _require_channel(channel: str) -> str:
     value = (channel or "").strip().lower()
-    if value not in ("telegram", "email", "bark"):
-        raise HTTPException(400, "channel 必须是 telegram、email 或 bark")
+    allowed = ("telegram", "email", "bark", "card-telegram", "card-bark")
+    if value not in allowed:
+        raise HTTPException(400, "channel 必须是 telegram、email、bark、card-telegram 或 card-bark")
     return value
 
 
 class TelegramChatsIn(BaseModel):
     query: str | None = None
     wait: bool = True
+    scope: str | None = None
 
 
 @router.post("/telegram/chats")
 def telegram_chats(payload: TelegramChatsIn | None = None):
-    missing = missing_channel_secrets("telegram")
-    if missing:
-        raise HTTPException(400, f"缺少通知密钥：{', '.join(missing)}")
     body = payload or TelegramChatsIn()
-    result = list_recent_chats(query=body.query or "", wait=body.wait)
+    card_scope = (body.scope or "").strip().lower() == "card"
+    if card_scope:
+        token = (get_secret("card_telegram_bot_token") or "").strip()
+        if not token:
+            raise HTTPException(400, "缺少通知密钥：信用卡 Telegram Bot Token（请在设置页填写并保存）")
+        result = list_recent_chats(
+            query=body.query or "",
+            wait=body.wait,
+            token=token,
+            proxy_channel="card_telegram",
+        )
+    else:
+        missing = missing_channel_secrets("telegram")
+        if missing:
+            raise HTTPException(400, f"缺少通知密钥：{', '.join(missing)}")
+        result = list_recent_chats(query=body.query or "", wait=body.wait)
     if not result.get("ok"):
         raise HTTPException(502, result.get("error") or "获取 Chat ID 失败")
     return {
@@ -210,9 +257,104 @@ def telegram_chats(payload: TelegramChatsIn | None = None):
     }
 
 
+def _test_card_telegram(session: Session) -> dict:
+    settings = read_settings(session)
+    chat_ids = parse_telegram_chat_ids(settings.card_telegram_chat_id)
+    if not chat_ids:
+        raise HTTPException(400, "未配置信用卡 Telegram Chat ID")
+    token = (get_secret("card_telegram_bot_token") or "").strip()
+    if not token:
+        raise HTTPException(400, "缺少通知密钥：信用卡 Telegram Bot Token（请在设置页填写并保存）")
+    title = "TallyHold：信用卡 Telegram 测试"
+    body = "这是一条信用卡通知测试。若能看到，说明信用卡自己的 Telegram 机器人可用。"
+    outcomes: list[dict] = []
+    for chat_id in chat_ids:
+        result = send_via_channel(
+            "telegram",
+            to=chat_id,
+            title=title,
+            body=body,
+            telegram_token=token,
+            proxy_channel="card_telegram",
+        )
+        record_send_safe(
+            session,
+            kind="test",
+            channel="telegram",
+            title=title,
+            body=body,
+            dest=chat_id,
+            result=result,
+        )
+        outcomes.append(result)
+    failed = [item for item in outcomes if not item.get("ok")]
+    if len(failed) == len(outcomes):
+        raise HTTPException(502, "；".join(str(item.get("error") or "发送失败") for item in failed))
+    payload_out = {
+        "ok": True,
+        "channel": "card-telegram",
+        "sent": len(outcomes) - len(failed),
+        "failed": len(failed),
+    }
+    if failed:
+        payload_out["detail"] = f"已发送 {payload_out['sent']} 个会话，{payload_out['failed']} 个失败"
+    return payload_out
+
+
+def _test_card_bark(payload: NotifyTestIn, session: Session) -> dict:
+    if payload.bark_device_keys is None:
+        keys = parse_bark_device_keys(get_secret("card_bark_device_key") or "")
+    else:
+        keys = _resolve_bark_test_keys(payload.bark_device_keys, "card_bark_device_key")
+    if payload.bark_url is None:
+        raw_url = (get_secret("card_bark_url") or "").strip()
+    else:
+        raw_url = payload.bark_url.strip()
+    reasons: list[str] = []
+    if not keys:
+        reasons.append("未配置信用卡 Bark 设备 Key")
+    if not raw_url:
+        reasons.append("未配置信用卡 Bark 服务器地址")
+    if raw_url and not raw_url.lower().startswith("https://"):
+        reasons.append("Bark 服务器地址必须是 HTTPS")
+    if reasons:
+        raise HTTPException(400, "；".join(reasons))
+    normalized = raw_url
+    for key in keys:
+        normalized = normalize_bark_server(normalized, key)
+    from backend.app.services.channels.bark import config_problems, mask_device_keys
+
+    missing = config_problems(device_keys=keys, server_url=normalized, secret_prefix="card_")
+    if missing:
+        raise HTTPException(400, f"缺少通知密钥：{', '.join(missing)}")
+    dest = mask_device_keys(keys)
+    title = "TallyHold：信用卡 Bark 测试"
+    body = "这是一条信用卡通知测试。若能看到，说明信用卡自己的 Bark 已提交。"
+    result = send_via_channel(
+        "bark",
+        to=dest,
+        title=title,
+        body=body,
+        group="integration-test",
+        bark_device_keys=keys,
+        bark_server_url=normalized,
+        bark_secret_prefix="card_",
+    )
+    record_send_safe(
+        session, kind="test", channel="bark", title=title, body=body, dest=dest, result=result
+    )
+    if not result.get("ok"):
+        raise HTTPException(502, result.get("error") or "发送失败")
+    return {"ok": True, "channel": "card-bark"}
+
+
 @router.post("/test")
 def notify_test(payload: NotifyTestIn, session: Session = Depends(get_session)):
     channel = _require_channel(payload.channel)
+    if channel == "card-telegram":
+        return _test_card_telegram(session)
+    if channel == "card-bark":
+        return _test_card_bark(payload, session)
     settings = read_settings(session)
 
     if channel == "telegram":

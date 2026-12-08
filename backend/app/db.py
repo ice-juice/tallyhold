@@ -107,6 +107,14 @@ def migrate() -> None:
     _add_column_if_missing("asset", "billing_start", "billing_start DATE")
     _add_column_if_missing("creditcard", "alias", "alias VARCHAR(100)")
     _add_column_if_missing("creditcard", "balance_updated_at", "balance_updated_at DATETIME")
+    _add_column_if_missing(
+        "cardaccount", "balance_mode", "balance_mode VARCHAR(16) NOT NULL DEFAULT 'card'"
+    )
+    _add_column_if_missing("cardaccount", "currency", "currency VARCHAR(8) NOT NULL DEFAULT 'USD'")
+    _add_column_if_missing(
+        "cardaccount", "balance", "balance NUMERIC(18, 4) NOT NULL DEFAULT 0"
+    )
+    _add_column_if_missing("cardaccount", "balance_updated_at", "balance_updated_at DATETIME")
     _backfill_billing_cycle()
 
 

@@ -53,8 +53,11 @@ def config_problems(
     *,
     device_keys: list[str] | None = None,
     server_url: str | None = None,
+    secret_prefix: str = "",
 ) -> list[str]:
-    return _config_problems(_load_config(device_keys=device_keys, server_url=server_url))
+    return _config_problems(
+        _load_config(device_keys=device_keys, server_url=server_url, secret_prefix=secret_prefix)
+    )
 
 
 def _config_problems(cfg: dict) -> list[str]:
@@ -84,9 +87,13 @@ def send_bark(
     group: str | None = None,
     device_keys: list[str] | None = None,
     server_url: str | None = None,
+    secret_prefix: str = "",
 ) -> dict:
     """POST {server}/push。成功条件：HTTP 2xx 且 JSON code == 200（已交给 APNs）。"""
-    cfg = _load_config(device_keys=device_keys, server_url=server_url)
+    cfg = _load_config(
+        device_keys=device_keys, server_url=server_url, secret_prefix=secret_prefix
+    )
+    proxy_channel = "card_bark" if secret_prefix else "bark"
     problems = _config_problems(cfg)
     if problems:
         return {"ok": False, "error": "缺少或无效的 Bark 配置：" + "、".join(problems)}
@@ -127,7 +134,7 @@ def send_bark(
     batches = list(_chunks(cfg["keys"], _BATCH_LIMIT))
     for index, batch in enumerate(batches):
         payload = _push_payload(batch, fields, ciphertext, iv)
-        result = _post_json(url, payload, headers, secrets_list)
+        result = _post_json(url, payload, headers, secrets_list, proxy_channel=proxy_channel)
         if not result.get("ok"):
             if index:
                 result["error"] = "部分设备可能已收到。" + (result.get("error") or "Bark 发送失败")
@@ -170,17 +177,25 @@ def encrypt_bytes(plain: bytes, key: str, cipher: str, iv: str) -> str:
     return base64.b64encode(raw).decode("ascii")
 
 
-def _load_config(*, device_keys: list[str] | None = None, server_url: str | None = None) -> dict:
+def _load_config(
+    *,
+    device_keys: list[str] | None = None,
+    server_url: str | None = None,
+    secret_prefix: str = "",
+) -> dict:
     from backend.app.services.local_secrets import get_secret, normalize_bark_server, parse_bark_device_keys
 
+    def secret(name: str) -> str:
+        return get_secret(f"{secret_prefix}{name}") or ""
+
     if device_keys is None:
-        keys = parse_bark_device_keys(get_secret("bark_device_key") or "")
+        keys = parse_bark_device_keys(secret("bark_device_key"))
     else:
         keys = [key for key in device_keys if (key or "").strip()]
-    cipher = (get_secret("bark_cipher") or "").strip().lower() or "aes256-gcm"
+    cipher = secret("bark_cipher").strip().lower() or "aes256-gcm"
     if cipher not in _CIPHERS:
         cipher = "aes256-gcm"
-    base_url = (get_secret("bark_url") or "") if server_url is None else server_url
+    base_url = secret("bark_url") if server_url is None else server_url
     for key in keys:
         base_url = normalize_bark_server(base_url, key)
     if not keys:
@@ -188,16 +203,16 @@ def _load_config(*, device_keys: list[str] | None = None, server_url: str | None
     return {
         "base_url": base_url,
         "keys": keys,
-        "title": (get_secret("bark_title") or "").strip(),
-        "group": (get_secret("bark_group") or "").strip() or _DEFAULT_GROUP,
-        "icon": (get_secret("bark_icon") or "").strip(),
-        "sound": (get_secret("bark_sound") or "").strip(),
-        "level": (get_secret("bark_level") or "").strip() or "active",
-        "encrypt": _as_bool(get_secret("bark_encrypt")),
+        "title": secret("bark_title").strip(),
+        "group": secret("bark_group").strip() or _DEFAULT_GROUP,
+        "icon": secret("bark_icon").strip(),
+        "sound": secret("bark_sound").strip(),
+        "level": secret("bark_level").strip() or "active",
+        "encrypt": _as_bool(secret("bark_encrypt")),
         "cipher": cipher,
-        "encryption_key": get_secret("bark_encryption_key") or "",
-        "auth_user": (get_secret("bark_auth_user") or "").strip(),
-        "auth_password": get_secret("bark_auth_password") or "",
+        "encryption_key": secret("bark_encryption_key"),
+        "auth_user": secret("bark_auth_user").strip(),
+        "auth_password": secret("bark_auth_password"),
     }
 
 
@@ -336,13 +351,20 @@ def _status_message(status: int, data: dict | None, secret_values: list[str]) ->
     return _sanitize(message, secret_values)
 
 
-def _post_json(url: str, payload: dict, headers: dict, secret_values: list[str]) -> dict:
+def _post_json(
+    url: str,
+    payload: dict,
+    headers: dict,
+    secret_values: list[str],
+    *,
+    proxy_channel: str = "bark",
+) -> dict:
     body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
     last = {"ok": False, "error": "Bark 请求失败"}
     for attempt in range(_MAX_RETRIES + 1):
         request = urllib.request.Request(url, data=body, headers=headers, method="POST")
         try:
-            status, raw = _open(request)
+            status, raw = _open(request, proxy_channel=proxy_channel)
         except TimeoutError:
             last = {"ok": False, "error": "请求超时"}
             if attempt >= _MAX_RETRIES:
@@ -378,11 +400,11 @@ def _post_json(url: str, payload: dict, headers: dict, secret_values: list[str])
     return last
 
 
-def _open(request: urllib.request.Request) -> tuple[int, bytes]:
+def _open(request: urllib.request.Request, *, proxy_channel: str = "bark") -> tuple[int, bytes]:
     from backend.app.services.channels.proxy import http_opener
 
     try:
-        opener = http_opener("bark")
+        opener = http_opener(proxy_channel)
         opener_cm = opener.open(request, timeout=_TIMEOUT_SEC) if opener else urllib.request.urlopen(
             request, timeout=_TIMEOUT_SEC
         )

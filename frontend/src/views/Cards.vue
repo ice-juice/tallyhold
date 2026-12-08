@@ -49,7 +49,7 @@
       </div>
       <div class="stat">
         <div class="label">
-          <span>余额不足卡</span>
+          <span>余额不足</span>
           <el-icon :style="{ color: shortCount ? '#f87171' : '#34d399' }"><Warning /></el-icon>
         </div>
         <div class="value" :class="shortCount ? 'danger' : 'ok'">{{ shortCount }}</div>
@@ -123,9 +123,10 @@
 
         <div class="card-grid">
           <div>
-            <div class="k">当前余额</div>
+            <div class="k">{{ card.balance_mode === "account" ? "账户余额" : "当前余额" }}</div>
             <div class="v">
-              {{ card.currency }} {{ money(card.balance) }}
+              <template v-if="card.balance_mode === 'account'">跟随账户 · </template>
+              {{ card.balance_currency || card.currency }} {{ money(card.balance) }}
               <span class="muted" style="font-size: 12px">
                 · {{ card.balance_updated_at ? card.balance_updated_at.slice(0, 10) + " 更新" : "未维护" }}
               </span>
@@ -158,7 +159,9 @@
         <div v-if="card.notes" class="card-notes muted" :title="card.notes">备注：{{ card.notes }}</div>
 
         <div class="card-foot">
-          <el-button size="small" type="primary" plain @click="balanceDialog.open(card)">更新余额</el-button>
+          <el-button size="small" type="primary" plain @click="openBalance(card)">
+            {{ card.balance_mode === "account" ? "更新账户余额" : "更新余额" }}
+          </el-button>
           <el-button size="small" @click="subDialog.open(null, card.id)">添加订阅</el-button>
           <el-button size="small" @click="goSubs(card.id)">查看订阅</el-button>
           <el-button size="small" @click="goCharges(card.id)">扣费记录</el-button>
@@ -178,19 +181,36 @@
 
     <div v-if="accounts.length" class="panel account-panel">
       <h3>持卡账户</h3>
-      <div v-for="a in accounts" :key="a.id" class="account-row">
-        <span class="account-name">{{ a.name }}</span>
-        <span class="muted">{{ a.issuer || "—" }}</span>
-        <span class="muted">{{ a.holder || "—" }}</span>
-        <span class="muted">{{ a.card_count }} 张卡</span>
-        <span style="margin-left: auto"></span>
-        <el-button size="small" text @click="cardDialog.open(null, a.id)">加卡</el-button>
-        <el-button size="small" text @click="accountDialog.open(a)">编辑</el-button>
-        <el-popconfirm :title="`删除账户 ${a.name}？`" @confirm="removeAccount(a)">
-          <template #reference>
-            <el-button size="small" text type="danger">删除</el-button>
+      <div v-for="a in accounts" :key="a.id" class="account-block">
+        <div class="account-row">
+          <span class="account-name" :title="a.name">{{ a.name }}</span>
+          <span class="account-issuer muted" :title="a.issuer || ''">{{ a.issuer || "—" }}</span>
+          <span class="account-holder muted" :title="a.holder || ''">{{ a.holder || "—" }}</span>
+          <span class="account-count muted">{{ a.card_count }} 张卡</span>
+          <span class="account-actions">
+            <el-button size="small" text @click="cardDialog.open(null, a.id)">加卡</el-button>
+            <el-button size="small" text @click="accountDialog.open(a)">编辑</el-button>
+            <el-popconfirm :title="`删除账户 ${a.name}？`" @confirm="removeAccount(a)">
+              <template #reference>
+                <el-button size="small" text type="danger">删除</el-button>
+              </template>
+            </el-popconfirm>
+          </span>
+        </div>
+        <div class="account-mode">
+          <template v-if="a.balance_mode === 'account'">
+            <el-tag size="small" effect="light">跟随账户</el-tag>
+            <span>{{ a.currency }} {{ money(a.balance) }}</span>
+            <span class="muted">{{ a.balance_updated_at ? a.balance_updated_at.slice(0, 10) + " 更新" : "未维护" }}</span>
+            <span class="muted">未来 {{ a.due_days }} 天应扣 {{ a.currency }} {{ money(a.due_total) }}</span>
+            <el-tag size="small" :type="stateTag(a.balance_state)" effect="light">{{ accountStateText(a) }}</el-tag>
+            <el-button size="small" text @click="balanceDialog.openAccount(a)">更新余额</el-button>
           </template>
-        </el-popconfirm>
+          <template v-else>
+            <el-tag size="small" type="info" effect="light">各卡独立</el-tag>
+            <span class="muted">余额写在每张信用卡上，不跟这个账户。</span>
+          </template>
+        </div>
       </div>
     </div>
 
@@ -251,10 +271,36 @@ function stateTag(state) {
 }
 
 function stateText(card) {
+  const ccy = card.balance_currency || card.currency;
+  if (card.balance_mode === "account") {
+    if (card.balance_state === "short") return `账户余额不足 · 缺口 ${ccy} ${money(card.gap)}`;
+    if (card.balance_state === "sufficient") return "账户余额充足";
+    if (card.balance_state === "unknown") return "账户余额未维护";
+  }
   if (card.balance_state === "short") {
-    return `${balanceStateLabel.short} · 缺口 ${card.currency} ${money(card.gap)}`;
+    return `${balanceStateLabel.short} · 缺口 ${ccy} ${money(card.gap)}`;
   }
   return balanceStateLabel[card.balance_state] || "—";
+}
+
+function accountStateText(account) {
+  if (account.balance_state === "short") {
+    return `不足 · 缺口 ${account.currency} ${money(account.gap)}`;
+  }
+  if (account.balance_state === "sufficient") return "充足";
+  if (account.balance_state === "unknown") return "未维护";
+  return "各卡独立";
+}
+
+function openBalance(card) {
+  if (card.balance_mode === "account") {
+    const account = accounts.value.find((item) => item.id === card.card_account_id);
+    if (account) {
+      balanceDialog.value.openAccount(account);
+      return;
+    }
+  }
+  balanceDialog.value.open(card);
 }
 
 async function load() {
@@ -475,15 +521,39 @@ usePageLoad(load);
   border-top: 1px solid var(--line);
 }
 .account-panel .account-row {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(180px, 1.8fr) minmax(96px, 1fr) minmax(72px, 1fr) auto auto;
   align-items: center;
-  gap: 16px;
+  column-gap: 16px;
   padding: 8px 0;
   border-top: 1px solid var(--line);
   font-size: 13px;
 }
+.account-name,
+.account-issuer,
+.account-holder {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .account-name {
-  width: 140px;
   font-weight: 600;
+}
+.account-count {
+  white-space: nowrap;
+}
+.account-actions {
+  display: flex;
+  justify-content: flex-end;
+  white-space: nowrap;
+}
+.account-mode {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 0 0 10px;
+  font-size: 13px;
 }
 </style>

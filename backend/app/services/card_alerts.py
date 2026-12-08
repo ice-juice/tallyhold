@@ -45,11 +45,24 @@ def _card_title(session: Session, card: CreditCard) -> str:
 
 def _balance_lines(card: CreditCard, window: dict) -> tuple[str, str]:
     state = window["balance_state"]
-    ccy = card.currency
+    ccy = window.get("balance_currency") or card.currency
+    label = "账户余额" if window.get("balance_mode") == "account" else "当前余额"
     if state == "unknown":
-        plain = "余额未维护，请自行确认"
+        plain = f"{label}未维护，请自行确认" if label == "账户余额" else "余额未维护，请自行确认"
         html = f"ℹ️ {_esc(plain)}"
         return html, f"ℹ️ {plain}"
+    if window.get("balance_mode") == "account":
+        shared = f"账户内待扣合计 {ccy} {window.get('account_due')}"
+        if state == "sufficient":
+            plain = f"{label} {ccy} {window['balance']}，{shared}，充足"
+        else:
+            plain = (
+                f"{label} {ccy} {window['balance']}，{shared}"
+                f" → 缺口 {ccy} {window['gap']}，请充值"
+            )
+        mark = "✅" if state == "sufficient" else "⚠️"
+        html = f"{mark} {_esc(plain)}" if state == "sufficient" else f"{mark} <b>{_esc(plain)}</b>"
+        return html, f"{mark} {plain}"
     if state == "sufficient":
         plain = f"当前余额 {ccy} {window['balance']}，充足"
         return f"✅ {_esc(plain)}", f"✅ {plain}"
@@ -183,6 +196,7 @@ def notify_card_upcoming(
             parse_mode="HTML",
             target=f"card:{card.id}",
             today=today,
+            audience="card",
         )
         results.append(
             {
@@ -219,6 +233,7 @@ def notify_card_confirm(
             parse_mode="HTML",
             target=f"card:{card.id}:confirm",
             today=today,
+            audience="card",
         )
         results.append({"card_id": card.id, "count": len(charges), **result})
     return results

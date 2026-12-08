@@ -70,15 +70,15 @@
         <el-table-column label="折算" min-width="100" align="right">
           <template #default="{ row }">{{ money(row.amount_base) }}</template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" min-width="148">
           <template #default="{ row }">
-            <el-tag size="small" :type="tagType(row)" effect="light">{{ row.status_label }}</el-tag>
-            <span v-if="row.overdue_days > 0" class="danger" style="font-size: 12px; margin-left: 4px">
-              逾期 {{ row.overdue_days }} 天
+            <span class="status-line">
+              <el-tag size="small" :type="tagType(row)" effect="light">{{ row.status_label }}</el-tag>
+              <span v-if="row.overdue_days > 0" class="danger">逾期 {{ row.overdue_days }} 天</span>
             </span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column label="操作" width="248" class-name="col-ops">
           <template #default="{ row }">
             <ChargeConfirmActions v-if="row.awaiting" :charge="row" @done="load" />
             <el-popconfirm v-else title="删除这条扣费记录？" @confirm="remove(row)">
@@ -277,3 +277,16 @@ async function exportExcel() {
 
 usePageLoad(load);
 </script>
+
+<style scoped>
+.status-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  white-space: nowrap;
+}
+.status-line .danger {
+  font-size: 12px;
+}
+</style>

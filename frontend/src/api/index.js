@@ -143,6 +143,8 @@ export const api = {
   cardAccounts: () => request("/api/card-accounts"),
   createCardAccount: (body) => request("/api/card-accounts", { method: "POST", body }),
   updateCardAccount: (id, body) => request(`/api/card-accounts/${id}`, { method: "PUT", body }),
+  updateCardAccountBalance: (id, balance) =>
+    request(`/api/card-accounts/${id}/balance`, { method: "PUT", body: { balance } }),
   deleteCardAccount: (id) => request(`/api/card-accounts/${id}`, { method: "DELETE" }),
   cards: (params = {}) => {
     const s = toQuery(params);

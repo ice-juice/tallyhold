@@ -47,10 +47,14 @@ def channel_uses_proxy(channel: str) -> bool:
         return False
     if channel == "telegram":
         return as_bool(_secret("telegram_use_proxy"), default=True)
+    if channel == "card_telegram":
+        return as_bool(_secret("card_telegram_use_proxy"), default=True)
     if channel == "email":
         return as_bool(_secret("email_use_proxy"), default=False)
     if channel == "bark":
         return as_bool(_secret("bark_use_proxy"), default=True)
+    if channel == "card_bark":
+        return as_bool(_secret("card_bark_use_proxy"), default=True)
     return False
 
 
@@ -92,8 +96,8 @@ def http_opener(channel: str):
     return urllib.request.build_opener(urllib.request.ProxyHandler({"http": url, "https": url}))
 
 
-def telegram_opener():
-    return http_opener("telegram")
+def telegram_opener(channel: str = "telegram"):
+    return http_opener(channel)
 
 
 def wrap_smtp_socket(host: str, port: int, timeout: float):

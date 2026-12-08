@@ -21,6 +21,7 @@ from backend.app.services.settings_svc import rates_decimal, read_settings
 
 CARD_BRANDS = ("visa", "mastercard", "unionpay", "amex", "jcb", "discover", "other")
 CARD_STATUSES = ("active", "archived")
+BALANCE_MODES = ("account", "card")
 SUBSCRIPTION_STATUSES = ("active", "paused", "cancelled")
 CHARGE_STATUSES = ("pending", "paid", "unpaid", "skipped")
 
@@ -82,20 +83,42 @@ def card_window_days(session: Session, card: CreditCard, settings) -> int:
     return max(days)
 
 
-def card_due_window(
+def normalize_balance_mode(value: str | None) -> str:
+    mode = (value or "card").strip().lower()
+    if mode not in BALANCE_MODES:
+        raise HTTPException(400, "余额模式只能是跟随账户或各卡独立")
+    return mode
+
+
+def balance_mode_of(account: CardAccount | None) -> str:
+    if account is None:
+        return "card"
+    mode = (account.balance_mode or "card").strip().lower()
+    return mode if mode in BALANCE_MODES else "card"
+
+
+def _judge_balance(balance, due, updated_at) -> tuple[str, Decimal]:
+    """从未维护过余额时不判断缺口。"""
+    if updated_at is None:
+        return "unknown", Decimal("0")
+    balance = money(balance)
+    due = money(due)
+    if balance >= due:
+        return "sufficient", Decimal("0")
+    return "short", money(due - balance)
+
+
+def _charge_due(
     session: Session,
     card: CreditCard,
     *,
-    today: date | None = None,
-    settings=None,
+    today: date,
+    settings,
 ) -> dict:
-    """窗口内待扣合计与余额是否充足。余额从未维护时返回 unknown。"""
-    today = today or date.today()
-    settings = settings or read_settings(session)
+    """这张卡在自己提醒窗口内的待扣，金额折成卡币种。不含余额判断。"""
     rates = rates_decimal(settings)
     days = card_window_days(session, card, settings)
     window_end = today + timedelta(days=days)
-
     charges = session.exec(
         select(CardCharge).where(
             CardCharge.card_id == card.id,
@@ -128,28 +151,96 @@ def card_due_window(
                 "amount_card_ccy": in_card_ccy,
             }
         )
-
-    due = money(due)
-    balance = money(card.balance)
-    if card.balance_updated_at is None:
-        state = "unknown"
-        gap = Decimal("0")
-    elif balance >= due:
-        state = "sufficient"
-        gap = Decimal("0")
-    else:
-        state = "short"
-        gap = money(due - balance)
-
     return {
         "days": days,
         "window_end": window_end,
         "items": items,
-        "due": due,
+        "due": money(due),
         "count": len(items),
-        "balance": balance,
+    }
+
+
+def account_balance_view(
+    session: Session,
+    account: CardAccount,
+    *,
+    today: date | None = None,
+    settings=None,
+) -> dict:
+    """账户共用余额：名下在用卡的待扣加总后，和账户余额比。"""
+    today = today or date.today()
+    settings = settings or read_settings(session)
+    rates = rates_decimal(settings)
+    currency = (account.currency or "USD").upper()
+    cards = session.exec(
+        select(CreditCard).where(
+            CreditCard.card_account_id == account.id,
+            CreditCard.status == "active",
+        )
+    ).all()
+    due = Decimal("0")
+    count = 0
+    days = 0
+    for card in cards:
+        part = _charge_due(session, card, today=today, settings=settings)
+        due += convert_via_base(part["due"], card.currency, currency, rates, settings.base_currency)
+        count += part["count"]
+        days = max(days, part["days"])
+    due = money(due)
+    state, gap = _judge_balance(account.balance, due, account.balance_updated_at)
+    return {
+        "currency": currency,
+        "balance": money(account.balance),
+        "balance_updated_at": account.balance_updated_at,
+        "due": due,
+        "count": count,
+        "days": days,
         "balance_state": state,
         "gap": gap,
+    }
+
+
+def card_due_window(
+    session: Session,
+    card: CreditCard,
+    *,
+    today: date | None = None,
+    settings=None,
+) -> dict:
+    """窗口内待扣合计与余额是否充足。余额从未维护时返回 unknown。
+
+    跟随账户时，这张卡自己的待扣仍按卡展示，够不够用账户那一笔余额判断。
+    """
+    today = today or date.today()
+    settings = settings or read_settings(session)
+    own = _charge_due(session, card, today=today, settings=settings)
+    account = session.get(CardAccount, card.card_account_id)
+    mode = balance_mode_of(account)
+    if mode == "account" and account is not None:
+        shared = account_balance_view(session, account, today=today, settings=settings)
+        return {
+            **own,
+            "balance_mode": "account",
+            "balance_currency": shared["currency"],
+            "balance": shared["balance"],
+            "balance_updated_at": shared["balance_updated_at"],
+            "balance_state": shared["balance_state"],
+            "gap": shared["gap"],
+            "account_due": shared["due"],
+            "account_due_days": shared["days"],
+        }
+
+    state, gap = _judge_balance(card.balance, own["due"], card.balance_updated_at)
+    return {
+        **own,
+        "balance_mode": "card",
+        "balance_currency": (card.currency or "USD").upper(),
+        "balance": money(card.balance),
+        "balance_updated_at": card.balance_updated_at,
+        "balance_state": state,
+        "gap": gap,
+        "account_due": own["due"],
+        "account_due_days": own["days"],
     }
 
 
@@ -168,19 +259,60 @@ def pending_confirm_charges(
     return rows
 
 
-def card_account_out(session: Session, item: CardAccount) -> dict:
+def card_account_out(session: Session, item: CardAccount, *, today: date | None = None, settings=None) -> dict:
     count = len(
         session.exec(select(CreditCard).where(CreditCard.card_account_id == item.id)).all()
+    )
+    mode = balance_mode_of(item)
+    shared = (
+        account_balance_view(session, item, today=today, settings=settings)
+        if mode == "account"
+        else None
     )
     return {
         "id": item.id,
         "name": item.name,
         "issuer": item.issuer,
         "holder": item.holder,
+        "balance_mode": mode,
+        "currency": (item.currency or "USD").upper(),
+        "balance": money(item.balance),
+        "balance_updated_at": item.balance_updated_at,
+        "due_total": shared["due"] if shared else money(0),
+        "due_count": shared["count"] if shared else 0,
+        "due_days": shared["days"] if shared else 0,
+        "balance_state": shared["balance_state"] if shared else "card",
+        "gap": shared["gap"] if shared else money(0),
         "notes": item.notes,
         "card_count": count,
         "created_at": item.created_at,
         "updated_at": item.updated_at,
+    }
+
+
+def _card_out_window_stub(session: Session, card: CreditCard, account: CardAccount | None, settings) -> dict:
+    mode = balance_mode_of(account)
+    if mode == "account" and account is not None:
+        balance = money(account.balance)
+        currency = (account.currency or "USD").upper()
+        updated = account.balance_updated_at
+    else:
+        balance = money(card.balance)
+        currency = (card.currency or "USD").upper()
+        updated = card.balance_updated_at
+    return {
+        "days": card_window_days(session, card, settings),
+        "due": money(0),
+        "count": 0,
+        "balance_mode": mode,
+        "balance_currency": currency,
+        "balance": balance,
+        "balance_updated_at": updated,
+        "balance_state": "unknown",
+        "gap": money(0),
+        "account_due": money(0),
+        "account_due_days": 0,
+        "items": [],
     }
 
 
@@ -204,14 +336,7 @@ def card_out(
     window = (
         card_due_window(session, card, today=today, settings=settings)
         if with_window
-        else {
-            "days": card_window_days(session, card, settings),
-            "due": money(0),
-            "count": 0,
-            "balance_state": "unknown",
-            "gap": money(0),
-            "items": [],
-        }
+        else _card_out_window_stub(session, card, account, settings)
     )
     next_item = window["items"][0] if window["items"] else None
     if next_item is None and subs:
@@ -230,8 +355,12 @@ def card_out(
         "pan_stored": bool(card.pan_stored),
         "masked_number": mask_number(card.last4),
         "currency": card.currency,
-        "balance": money(card.balance),
-        "balance_updated_at": card.balance_updated_at,
+        "balance_mode": window["balance_mode"],
+        "balance_currency": window["balance_currency"],
+        "balance": window["balance"],
+        "balance_updated_at": window["balance_updated_at"],
+        "account_due_total": window["account_due"],
+        "account_due_days": window["account_due_days"],
         "remind_days": card.remind_days,
         "effective_remind_days": effective_remind_days(None, card, settings),
         "status": card.status,
@@ -344,10 +473,13 @@ def create_card_account(session: Session, payload) -> CardAccount:
     exists = session.exec(select(CardAccount).where(CardAccount.name == name)).first()
     if exists:
         raise HTTPException(400, "该持卡账户已存在")
+    mode = normalize_balance_mode(getattr(payload, "balance_mode", None))
     item = CardAccount(
         name=name,
         issuer=_clean(payload.issuer),
         holder=_clean(payload.holder),
+        balance_mode=mode,
+        currency=(getattr(payload, "currency", None) or "USD").strip().upper() or "USD",
         notes=payload.notes,
     )
     session.add(item)
@@ -368,6 +500,10 @@ def update_card_account(session: Session, item: CardAccount, payload) -> CardAcc
         if clash:
             raise HTTPException(400, "该持卡账户已存在")
         item.name = name
+    if "balance_mode" in data:
+        item.balance_mode = normalize_balance_mode(data.pop("balance_mode"))
+    if "currency" in data:
+        item.currency = (data.pop("currency") or "USD").strip().upper() or "USD"
     for key, value in data.items():
         setattr(item, key, _clean(value) if key != "notes" else value)
     item.updated_at = datetime.now()
@@ -416,7 +552,8 @@ def create_card(session: Session, payload) -> CreditCard:
             last4 = validate_number(number)[-4:]
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
-    balance = money(payload.balance or 0)
+    follows_account = balance_mode_of(account) == "account"
+    balance = Decimal("0") if follows_account else money(payload.balance or 0)
     card = CreditCard(
         card_account_id=account.id,
         name=name,
@@ -426,7 +563,7 @@ def create_card(session: Session, payload) -> CreditCard:
         pan_stored=False,
         currency=(payload.currency or "USD").upper(),
         balance=balance,
-        balance_updated_at=datetime.now() if balance else None,
+        balance_updated_at=None if follows_account else (datetime.now() if balance else None),
         remind_days=payload.remind_days,
         status=status,
         notes=payload.notes,
@@ -486,8 +623,24 @@ def update_card(session: Session, card: CreditCard, payload) -> CreditCard:
     return card
 
 
+def set_account_balance(session: Session, account: CardAccount, balance) -> CardAccount:
+    """覆盖式更新账户余额，不记流水。名下「跟随账户」的卡都用这笔判断。"""
+    if balance_mode_of(account) != "account":
+        raise HTTPException(400, "这个账户是各卡独立余额，请到对应信用卡上更新")
+    account.balance = money(balance)
+    account.balance_updated_at = datetime.now()
+    account.updated_at = account.balance_updated_at
+    session.add(account)
+    session.commit()
+    session.refresh(account)
+    return account
+
+
 def set_card_balance(session: Session, card: CreditCard, balance) -> CreditCard:
-    """覆盖式更新余额，不记流水。"""
+    """覆盖式更新卡余额，不记流水。跟随账户的卡不能在这里改。"""
+    account = session.get(CardAccount, card.card_account_id)
+    if balance_mode_of(account) == "account":
+        raise HTTPException(400, "这张卡跟随账户余额，请在持卡账户上更新")
     card.balance = money(balance)
     card.balance_updated_at = datetime.now()
     card.updated_at = card.balance_updated_at

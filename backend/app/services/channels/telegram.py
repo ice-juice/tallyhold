@@ -52,8 +52,15 @@ def normalize_telegram_chat_ids(raw: str | None) -> str:
     return ", ".join(parse_telegram_chat_ids(raw))
 
 
-def send_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) -> dict:
-    token = _token()
+def send_telegram(
+    chat_id: str,
+    text: str,
+    *,
+    parse_mode: str | None = None,
+    token: str | None = None,
+    proxy_channel: str = "telegram",
+) -> dict:
+    token = (token or "").strip() or _token()
     if not token:
         return {"ok": False, "error": "未配置 TELEGRAM_BOT_TOKEN"}
 
@@ -75,7 +82,7 @@ def send_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) -> 
         headers={"Content-Type": "application/json; charset=utf-8"},
         method="POST",
     )
-    result, err = _telegram_call(request, token)
+    result, err = _telegram_call(request, token, proxy_channel=proxy_channel)
     if err:
         return err
     if result is None:
@@ -87,18 +94,24 @@ def send_telegram(chat_id: str, text: str, *, parse_mode: str | None = None) -> 
     return _failed(str(description), token, result.get("error_code"))
 
 
-def list_recent_chats(*, query: str = "", wait: bool = False) -> dict:
-    token = _token()
+def list_recent_chats(
+    *,
+    query: str = "",
+    wait: bool = False,
+    token: str | None = None,
+    proxy_channel: str = "telegram",
+) -> dict:
+    token = (token or "").strip() or _token()
     if not token:
         return {"ok": False, "error": "未配置 TELEGRAM_BOT_TOKEN"}
 
-    bot = _get_me(token)
+    bot = _get_me(token, proxy_channel=proxy_channel)
     chats: list[dict[str, str]] = []
     seen: set[str] = set()
 
     lookup = (query or "").strip()
     if lookup.startswith("@") or lookup.lstrip("-").isdigit():
-        resolved = _get_chat(token, lookup)
+        resolved = _get_chat(token, lookup, proxy_channel=proxy_channel)
         if resolved:
             seen.add(resolved["id"])
             chats.append(resolved)
@@ -113,6 +126,7 @@ def list_recent_chats(*, query: str = "", wait: bool = False) -> dict:
             "allowed_updates": json.dumps(list(_UPDATE_TYPES)),
         },
         timeout=wait_sec + 15,
+        proxy_channel=proxy_channel,
     )
     if err:
         return err
@@ -152,16 +166,21 @@ def list_recent_chats(*, query: str = "", wait: bool = False) -> dict:
 
 
 def _telegram_get(
-    token: str, method: str, params: dict[str, str] | None = None, *, timeout: float = _TIMEOUT_SEC
+    token: str,
+    method: str,
+    params: dict[str, str] | None = None,
+    *,
+    timeout: float = _TIMEOUT_SEC,
+    proxy_channel: str = "telegram",
 ) -> tuple[dict | None, dict | None]:
     query = urlencode(params or {}, safe="")
     path = f"{method}?{query}" if query else method
     request = urllib.request.Request(f"{_API_BASE}/bot{token}/{path}", method="GET")
-    return _telegram_call(request, token, timeout=timeout)
+    return _telegram_call(request, token, timeout=timeout, proxy_channel=proxy_channel)
 
 
-def _get_me(token: str) -> dict[str, str] | None:
-    result, err = _telegram_get(token, "getMe")
+def _get_me(token: str, *, proxy_channel: str = "telegram") -> dict[str, str] | None:
+    result, err = _telegram_get(token, "getMe", proxy_channel=proxy_channel)
     if err or not result or result.get("ok") is not True:
         return None
     user = result.get("result")
@@ -174,8 +193,8 @@ def _get_me(token: str) -> dict[str, str] | None:
     }
 
 
-def _get_chat(token: str, chat_id: str) -> dict[str, str] | None:
-    result, err = _telegram_get(token, "getChat", {"chat_id": chat_id})
+def _get_chat(token: str, chat_id: str, *, proxy_channel: str = "telegram") -> dict[str, str] | None:
+    result, err = _telegram_get(token, "getChat", {"chat_id": chat_id}, proxy_channel=proxy_channel)
     if err or not result or result.get("ok") is not True:
         return None
     chat = result.get("result")
@@ -185,10 +204,13 @@ def _get_chat(token: str, chat_id: str) -> dict[str, str] | None:
 
 
 def _telegram_call(
-    request: urllib.request.Request, token: str, timeout: float = _TIMEOUT_SEC
+    request: urllib.request.Request,
+    token: str,
+    timeout: float = _TIMEOUT_SEC,
+    proxy_channel: str = "telegram",
 ) -> tuple[dict | None, dict | None]:
     try:
-        opener = _telegram_opener()
+        opener = _telegram_opener(proxy_channel)
         opener_cm = opener.open(request, timeout=timeout) if opener else urllib.request.urlopen(
             request, timeout=timeout
         )
@@ -262,11 +284,11 @@ def _summarize_chat(chat: dict) -> dict[str, str]:
     return {"id": chat_id, "type": kind, "type_label": type_label, "title": label}
 
 
-def _telegram_opener():
+def _telegram_opener(channel: str = "telegram"):
     try:
         from backend.app.services.channels.proxy import telegram_opener
 
-        return telegram_opener()
+        return telegram_opener(channel)
     except RuntimeError:
         raise
     except Exception:
