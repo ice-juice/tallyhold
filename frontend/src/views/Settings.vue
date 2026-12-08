@@ -36,6 +36,26 @@
             扣费前预提醒（余额够不够都发）与到期待确认提醒
           </span>
         </el-form-item>
+        <el-form-item label="开机自启动">
+          <el-switch
+            v-model="autostart.enabled"
+            :disabled="!autostart.supported || autostartBusy"
+            :loading="autostartBusy"
+            @change="applyAutostart"
+          />
+          <span class="muted" style="margin-left: 10px; font-size: 13px">
+            <template v-if="!autostart.supported">{{ autostart.reason }}</template>
+            <template v-else-if="autostart.enabled">
+              登录后自动启动并直接进托盘，不弹窗口
+            </template>
+            <template v-else>开关即时生效，不用点保存设置</template>
+          </span>
+        </el-form-item>
+        <el-form-item v-if="autostart.stale" label=" ">
+          <el-alert type="warning" :closable="false" show-icon style="max-width: 460px">
+            启动项指向的是旧位置的程序，关掉再打开这个开关即可指向当前程序。
+          </el-alert>
+        </el-form-item>
       </el-form>
     </div>
 
@@ -328,6 +348,9 @@ import { api } from "../api";
 const form = ref({});
 const rateRows = ref([]);
 const testing = ref("");
+// 开机自启动的真相在注册表里，不跟 form 一起保存：开关即时写入。
+const autostart = ref({ supported: false, reason: "", enabled: false, stale: false, target: "" });
+const autostartBusy = ref(false);
 const fetchingChats = ref(false);
 const telegramChats = ref([]);
 const notifyTab = ref("telegram");
@@ -441,9 +464,32 @@ function notifyDetail(payload, fallback) {
   return fallback;
 }
 
+async function applyAutostart(next) {
+  autostartBusy.value = true;
+  try {
+    autostart.value = await api.setAutostart(!!next);
+    ElMessage.success(autostart.value.enabled ? "已设置开机自启动" : "已取消开机自启动");
+  } catch (e) {
+    // 写注册表失败时把开关拨回真实状态，不能让界面和系统不一致。
+    try {
+      autostart.value = await api.autostart();
+    } catch {
+      autostart.value = { ...autostart.value, enabled: !next };
+    }
+    ElMessage.error(e?.message || "设置开机自启动失败");
+  } finally {
+    autostartBusy.value = false;
+  }
+}
+
 async function load() {
   form.value = await api.settings();
   rateRows.value = Object.entries(form.value.rates || {}).map(([code, rate]) => ({ code, rate }));
+  try {
+    autostart.value = await api.autostart();
+  } catch {
+    autostart.value = { supported: false, reason: "读取开机自启动状态失败。", enabled: false, stale: false, target: "" };
+  }
   const status = await api.notifySecrets();
   secretsStatus.value = status;
   secrets.telegram_bot_token = "";

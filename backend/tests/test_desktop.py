@@ -110,6 +110,26 @@ def test_close_hides_until_tray_quit():
     assert owns_instance(1, 183) is False
 
 
+def test_minimized_flag_is_off_by_default():
+    """开机自启动走 --minimized：直接进托盘，不弹窗口。"""
+    from desktop import parse_args
+
+    assert parse_args([]).minimized is False
+    assert parse_args(["--minimized"]).minimized is True
+    assert parse_args(["--minimized"]).server_only is False
+
+
+def test_autostart_command_uses_the_minimized_flag():
+    """注册表里写的命令行必须带 --minimized，否则开机会弹窗口。"""
+    from backend.app.services.autostart import MINIMIZED_FLAG, build_command
+    from desktop import parse_args
+
+    cmd = build_command(Path(r"C:\x\tallyhold.exe"))
+    assert MINIMIZED_FLAG in cmd
+    # 这个 flag 必须真的被入口认识，不然自启动会直接报参数错误。
+    assert parse_args([MINIMIZED_FLAG]).minimized is True
+
+
 def test_packaging_files_do_not_ship_secrets():
     spec = (ROOT / "desktop.spec").read_text(encoding="utf-8")
     script = (ROOT / "build-desktop.ps1").read_text(encoding="utf-8")

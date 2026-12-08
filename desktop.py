@@ -18,7 +18,7 @@ from backend.app.desktop_runtime import APP_TITLE, DesktopRuntime
 logger = logging.getLogger("desktop")
 
 # 同一 Windows 登录会话里只留一个托盘实例。进程退出后互斥量会自动释放。
-INSTANCE_MUTEX_NAME = "Local\\AssetManager.Desktop.SingleInstance"
+INSTANCE_MUTEX_NAME = "Local\\TallyHold.Desktop.SingleInstance"
 ERROR_ALREADY_EXISTS = 183
 _instance_mutex = None
 
@@ -38,6 +38,11 @@ def owns_instance(handle: int | None, last_error: int) -> bool:
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="TallyHold 桌面模式")
     parser.add_argument("--server-only", action="store_true", help="只启动后端，不打开窗口和托盘")
+    parser.add_argument(
+        "--minimized",
+        action="store_true",
+        help="启动后直接进托盘，不打开窗口（开机自启动用）",
+    )
     parser.add_argument("--host", default=HOST)
     parser.add_argument("--port", type=int, default=PORT)
     return parser.parse_args(argv)
@@ -179,7 +184,7 @@ def focus_existing_window(title: str = APP_TITLE, attempts: int = 20) -> bool:
     return False
 
 
-def run_gui(runtime: DesktopRuntime) -> None:
+def run_gui(runtime: DesktopRuntime, *, hidden: bool = False) -> None:
     import pystray
     import webview
 
@@ -195,6 +200,7 @@ def run_gui(runtime: DesktopRuntime) -> None:
         height=840,
         confirm_close=False,
         min_size=(900, 600),
+        hidden=hidden,
     )
 
     def on_closing() -> bool:
@@ -294,6 +300,10 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging()
     args = parse_args(argv)
     if not args.server_only and not acquire_gui_instance():
+        # 开机自启动时不该把已有实例的窗口弹出来，静默退出即可。
+        if args.minimized:
+            _note("已有实例在运行，--minimized 启动静默退出。")
+            return 0
         focused = focus_existing_window()
         print("程序已在后台运行，已打开现有窗口。" if focused else "程序已在后台运行。请从托盘图标打开窗口。")
         return 0
@@ -323,7 +333,7 @@ def main(argv: list[str] | None = None) -> int:
             runtime.stop()
         return 0
     try:
-        run_gui(runtime)
+        run_gui(runtime, hidden=args.minimized)
     except Exception:
         import traceback
 

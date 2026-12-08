@@ -28,6 +28,13 @@ python desktop.py
 - **关闭窗口会退到托盘**，后端继续运行。
 - 托盘：显示运行状态、打开窗口、退出。退出时停止本进程拉起的后端。
 - 只要后端：`python desktop.py --server-only`。
+- 启动后直接进托盘、不弹窗口：`python desktop.py --minimized`（开机自启动用这个）。
+
+### 开机自启动
+
+设置页的「开机自启动」开关即时生效，不用点保存。它写的是 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 下的 `TallyHold` 项，命令行带 `--minimized`，所以登录后直接进托盘。
+
+状态只认注册表，不入库 —— 否则在任务管理器里禁用了启动项，库里还显示开着。换过安装目录后旧启动项会被标成失效，关掉再打开开关即可指向当前程序。安装包里的那个勾选框写的是同一个注册表项，两边不会各说各话。开发模式（没打包）没有固定的程序路径，开关会被禁用并给出原因。
 
 ## 打包 exe
 
@@ -35,7 +42,27 @@ python desktop.py
 .\build-desktop.ps1
 ```
 
-产物在 `dist\tallyhold\tallyhold.exe`。脚本不会打包 `data\secrets.enc`、`.local.key`、`app.db`。首次运行在 exe 旁创建 `data\`。
+产物在 `dist\tallyhold\tallyhold.exe`（绿色免安装目录）。脚本不会打包 `data\secrets.enc`、`data\cards.enc`、`.local.key`、`app.db`。首次运行在 exe 旁创建 `data\`。
+
+每次都会重新构建前端；要复用现有 `frontend\dist` 加 `-SkipFrontend`。
+
+## 打包安装程序
+
+需要先装一次 Inno Setup 6：
+
+```powershell
+winget install --id JRSoftware.InnoSetup -e
+```
+
+```powershell
+.\build-desktop.ps1 -Installer
+```
+
+产物在 `dist\installer\tallyhold-setup-<版本>.exe`，脚本 `installer\tallyhold.iss`。
+
+- **按用户安装**，默认装到 `%LOCALAPPDATA%\Programs\TallyHold`，不需要管理员权限。程序要在 exe 旁写 `data\`，所以不要装到 `C:\Program Files\`。
+- 可选勾选：桌面图标、开机自启动。
+- 卸载**不会**删除 `{app}\data`，账本和通知密钥都留着。卸载会移除自启动注册表项，不管它是安装时勾的还是后来在设置页开的。
 
 ## 信用卡扣费管理
 

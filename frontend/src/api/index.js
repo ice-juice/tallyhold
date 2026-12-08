@@ -40,6 +40,9 @@ export const api = {
   calendar: (year, month) => request(`/api/calendar?year=${year}&month=${month}`),
   settings: () => request("/api/settings"),
   saveSettings: (body) => request("/api/settings", { method: "PUT", body }),
+  autostart: () => request("/api/settings/autostart"),
+  setAutostart: (enabled) =>
+    request("/api/settings/autostart", { method: "PUT", body: { enabled } }),
   testNotify: (channel, extra = {}) =>
     request("/api/notify/test", { method: "POST", body: { channel, ...extra } }),
   resendRenewalNotice: (params = {}) => {

@@ -316,6 +316,11 @@ class SettingsIn(BaseModel):
     notify_card_enabled: Optional[bool] = None
 
 
+# 开机自启动是系统状态而非业务设置，所以不并进 SettingsIn/Out。
+class AutostartIn(BaseModel):
+    enabled: bool
+
+
 class CardAccountIn(BaseModel):
     name: str
     issuer: Optional[str] = None
